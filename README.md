@@ -224,7 +224,10 @@ with the cover command of a power-on and is FALSE after a normal park and after 
 ### Safety and auxiliary systems
 
 - `FB_MonetSafetyHandling` — handles the TwinSAFE startup sequence and the
-  safe-torque-off (STO) reset handshake for all three drive axes.
+  safe-torque-off (STO) reset handshake for all three drive axes. The sequence (error acknowledge, restart, STO reset)
+  runs at the PLC start, on the reset button, and again after a plain PLC Stop/Start, which drops the safety group's
+  Run signal but keeps the variables (#300; detected by a pause of more than 1 s between two scans). Releasing an
+  E-stop button while the PLC runs still needs the reset button.
 - `FB_MonetPendantControl` — BCD-selector manual hand pendant. The error lamp shows the selected function's error;
   selector 0 (pendant disconnected) lights it and does nothing else. The horn variable is not wired (nothing sounds).
   The pendant lets go of a function it drives (key off, selector change, selector 0, cable pulled): `MovePos`/`MoveNeg` of that

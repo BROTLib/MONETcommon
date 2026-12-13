@@ -5,10 +5,18 @@
 // Cabinet_Over_Temp_Requests_Roof_Close: the cabinet temperature thresholds of MONETcommon.FB_MonetCabinetControl (BT1, driven
 // through FB_MonetCabinetProbe) and its bCloseRoofRequest (#24 D9); no telescope is passed, so nothing is parked.
 // Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs: FB_MonetCabinetControl as BROTLib.I_Cabinet (X1).
+// Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge: the error lamp for the E-stop and the pending safety acknowledge (MONETN#84).
 // Safety_Items_Decode_The_Info_Blocks: FB_MonetSafetyHandling as BROTLib.I_SafetyDiagnostics (X4), driven through FB_MonetSafetyProbe.
+// Safety_Sequence_Runs_Again_After_A_Plc_Stop: the start-up sequence after a plain PLC Stop/Start (#300), same probe.
 FUNCTION_BLOCK FB_MonetTempSensor_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
 	nullComm	: FB_NullComm;
+	// Safety_Sequence_Runs_Again_After_A_Plc_Stop runs over many cycles
+	restartComm		: FB_NullComm;
+	fbRestartSafe	: FB_MonetSafetyProbe(comm := restartComm);
+	nRestartPhase	: INT;
+	bSawRestart		: BOOL;
+	tonSettleCheck	: TON;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -18,7 +26,9 @@ Over_Range_Is_Invalid();
 Recovers_After_Wire_Break();
 Cabinet_Over_Temp_Requests_Roof_Close();
 Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs();
+Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge();
 Safety_Items_Decode_The_Info_Blocks();
+Safety_Sequence_Runs_Again_After_A_Plc_Stop();
 ]]></ST>
     </Implementation>
     <Method Name="Mid_Scale_Is_Valid" Id="{a4d17c3e-8b25-4f60-91ce-5e2b7a0d3c18}">
@@ -148,6 +158,75 @@ AssertTrue(Condition := ipCab.SafetyAckPending AND NOT ipCab.EstopActive AND NOT
 fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := TRUE);
 AssertTrue(Condition := ipCab.PendantActive AND NOT ipCab.EstopActive AND NOT ipCab.SafetyError AND NOT ipCab.SafetyAckPending, Message := 'only PendantActive');
 TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge" Id="{6d1f3a52-8c47-4e90-b2a6-0f9e71c5d843}">
+      <Declaration><![CDATA[// MONETN#84: MAIN sets the blink mode every scan (off here, as with no error); the E-stop and the pending acknowledge light the lamp
+// anyway, and the lamp goes off again once both are FALSE. An error lamp request from MAIN still works.
+METHOD PRIVATE Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge
+VAR
+	fbComm	: FB_NullComm;
+	fbCab	: FB_MonetCabinetProbe(comm := fbComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertFalse(Condition := fbCab.outLampError, Message := 'no error: lamp off');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := TRUE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertTrue(Condition := fbCab.outLampError, Message := 'E-stop pressed: lamp on');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := TRUE, bPendantActive := FALSE);
+AssertTrue(Condition := fbCab.outLampError, Message := 'released, acknowledge pending: lamp on');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertFalse(Condition := fbCab.outLampError, Message := 'acknowledged: lamp off again');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.on);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertTrue(Condition := fbCab.outLampError, Message := 'MAIN error request still lights the lamp');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Safety_Sequence_Runs_Again_After_A_Plc_Stop" Id="{6a1c4e92-3d7b-4f05-8e2a-b94c1d70f368}">
+      <Declaration><![CDATA[// #300: after a PLC Stop/Start the variables are kept, so only the pause between two scans tells that the group was
+// stopped. The sequence then runs again, not before the group had time to restart.
+METHOD PRIVATE Safety_Sequence_Runs_Again_After_A_Plc_Stop
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Safety_Sequence_Runs_Again_After_A_Plc_Stop');
+CASE nRestartPhase OF
+	0:	// the normal start
+		fbRestartSafe(bFakeStop := FALSE);
+		IF fbRestartSafe.bStartupDone THEN
+			nRestartPhase := 10;
+		END_IF
+	10:	// one scan after a stop
+		fbRestartSafe(bFakeStop := TRUE);
+		AssertFalse(Condition := fbRestartSafe.bStartupDone, Message := 'the start-up is open again');
+		AssertTrue(Condition := fbRestartSafe.nStartUpStepOut = 0, Message := 'waiting, although the connections report data');
+		AssertFalse(Condition := fbRestartSafe.bErrAckOut OR fbRestartSafe.bRestartOut, Message := 'no pulse in the first scan');
+		nRestartPhase := 20;
+	20:	// the sequence: no pulse during the first second, then ErrAck and Restart, then done
+		fbRestartSafe(bFakeStop := FALSE);
+		tonSettleCheck(IN := TRUE, PT := T#1S);
+		IF NOT tonSettleCheck.Q THEN
+			AssertFalse(Condition := fbRestartSafe.bErrAckOut, Message := 'the group gets time to restart');
+		END_IF
+		bSawRestart := bSawRestart OR fbRestartSafe.bRestartOut;
+		IF fbRestartSafe.bStartupDone THEN
+			AssertTrue(Condition := bSawRestart, Message := 'the E-stop block was restarted');
+			nRestartPhase := 30;
+		END_IF
+	30:	// no second run without another stop
+		fbRestartSafe(bFakeStop := FALSE);
+		AssertTrue(Condition := fbRestartSafe.bStartupDone, Message := 'stays done');
+		nRestartPhase := 40;
+		TEST_FINISHED();
+END_CASE
 ]]></ST>
       </Implementation>
     </Method>
