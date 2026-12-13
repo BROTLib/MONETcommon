@@ -15,6 +15,12 @@ VAR_INPUT
 	nOutState	: USINT := 104;
 	nOutDiag	: USINT;
 	nOutSignals	: BYTE;
+	bFakeStop	: BOOL;			// #300: pretend the last scan was 5 s ago, as after a PLC Stop/Start
+END_VAR
+VAR_OUTPUT
+	bErrAckOut		: BOOL;		// the pulses and the start-up step, for the test
+	bRestartOut		: BOOL;
+	nStartUpStepOut	: INT;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -27,7 +33,13 @@ stInfoSafetyIn.bySignal := nInSignals;
 stInfoSafetyOut.usiMapState := nOutState;
 stInfoSafetyOut.usiMapDiag := nOutDiag;
 stInfoSafetyOut.bySignal := nOutSignals;
+IF bFakeStop THEN
+	tLastScan := TIME() - T#5S;
+END_IF
 SUPER^();
+bErrAckOut := outErrAck;
+bRestartOut := outRestart;
+nStartUpStepOut := initialStartUpStep;
 ]]></ST>
     </Implementation>
   </POU>

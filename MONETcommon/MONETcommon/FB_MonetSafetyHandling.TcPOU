@@ -58,6 +58,16 @@ VAR
 	bSeqFailed				: BOOL;			// last sequence ended without the group in RUN
 	sSeqResult				: STRING(255);
 
+	// #300: a plain PLC Stop/Start keeps the variables (initialStartUpStep stays 100), but drops outRun: the TwinSAFE
+	// group stops and its E-stop block then waits for a restart pulse. The gap between two scans shows that the PLC did not
+	// run. TIME() (ms since the PC started) is not moved by a clock correction, unlike the system time.
+	bScanSeen				: BOOL;
+	tLastScan				: TIME;
+	tStopGap				: TIME := T#1S;		// a longer pause between two scans counts as a PLC stop
+	bStartAfterStop			: BOOL;				// the start-up sequence runs again because of a PLC stop
+	tonRestartSettle		: TON := (PT := T#2S);	// time for the safety group to run again before the sequence starts
+	StopStartLog			: FB_EventLog;
+
 	// external reset request (cabinet/pendant reset button; a remote reset can be OR-ed in by the caller)
 	rtrigReset				: R_TRIG;
 
@@ -86,7 +96,27 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Safety is running on start
+      <ST><![CDATA[// #300: was the PLC stopped since the last scan? Then run the start-up sequence again, as after a reset. Nothing else
+// restarts the E-stop block by itself: a released E-stop button while the PLC runs still needs the reset button.
+IF bScanSeen AND_THEN TIME() - tLastScan > tStopGap THEN
+	initialStartUpStep := 0;
+	nSeqStep := 0;
+	outErrAck := FALSE;
+	outRestart := FALSE;
+	outResetAzimuthSTO := FALSE;
+	outResetElevationSTO := FALSE;
+	outResetDerotatorSTO := FALSE;
+	tonWaitConnections(IN := FALSE);
+	tonRestartSettle(IN := FALSE);
+	tonSeqPulse(IN := FALSE);
+	tonSeqCheck(IN := FALSE);
+	bSeqFailed := FALSE;
+	bStartAfterStop := TRUE;
+END_IF
+bScanSeen := TRUE;
+tLastScan := TIME();
+
+// Safety is running on start
 outRun := remote_run;
 
 // error?
@@ -131,11 +161,14 @@ fbInfoSafetyOut(
 // #6: start-up. Wait until the FSoE connections of the EL1904/EL2904 exchange data (they can come up after the PLC,
 // e.g. after a power failure) instead of a fixed 2 s, then run the reset sequence once. After 30 s it runs anyway,
 // and the check at its end logs if the group did not reach RUN.
+// #300: after a PLC stop the info data can still show the state from before it, so the sequence also waits for the
+// group to have had time to run again; a restart pulse sent before that would be lost.
+tonRestartSettle(IN := bStartAfterStop AND initialStartUpStep = 0);
 bConnectionsUp := sStateSafetyIn = 'State Data' AND sStateSafetyOut = 'State Data';
 CASE initialStartUpStep OF
 	0:
 		tonWaitConnections(IN := TRUE);
-		IF bConnectionsUp OR tonWaitConnections.Q THEN
+		IF (bConnectionsUp AND (NOT bStartAfterStop OR tonRestartSettle.Q)) OR tonWaitConnections.Q THEN
 			tonWaitConnections(IN := FALSE);
 			nSeqStep := 10;
 			bSeqFailed := FALSE;
@@ -144,6 +177,7 @@ CASE initialStartUpStep OF
 	10:
 		IF nSeqStep = 0 THEN
 			initialStartUpStep := 100;
+			bStartAfterStop := FALSE;
 		END_IF
 END_CASE
 bStartupDone := initialStartUpStep = 100;
@@ -197,6 +231,12 @@ CASE nSeqStep OF
 		END_IF
 END_CASE
 
+
+StopStartLog(
+	Trigger 	:= bStartAfterStop,
+	Level 		:= ADSLOG_MSGTYPE_WARN,
+	OnMessage 	:= 'PLC was stopped: the safety start-up sequence runs again.',
+	Comm		:= fbComm);
 
 ErrAckLog(
 	Trigger 	:= outErrAck,
