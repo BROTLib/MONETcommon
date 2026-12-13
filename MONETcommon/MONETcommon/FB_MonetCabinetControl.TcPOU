@@ -62,6 +62,14 @@ IF bCabinetOverTemp AND iTelescope <> 0 THEN
 	iTelescope.Park();
 END_IF
 
+// MONETN#84 (as IAG50cm#93): the error lamp is steady on while the E-stop is pressed and until the safety restart/acknowledge
+// has run (after the release the drives are still in STO). This overrides what MAIN set with SetBlinkError, which is called
+// every scan and takes over again once both inputs are FALSE. The E-stop is not an error flag of any axis or of the safety
+// group, so MAIN's own conditions never light the lamp for it.
+IF bEstop OR bSafetyAckPending THEN
+	blinkErrorLamp.blink := E_Blink.on;
+END_IF
+
 // blinking lights
 blinkErrorLamp(Q => outLampError);
 blinkPowerLamp(Q => outLampPower);

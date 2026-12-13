@@ -5,6 +5,7 @@
 // Cabinet_Over_Temp_Requests_Roof_Close: the cabinet temperature thresholds of MONETcommon.FB_MonetCabinetControl (BT1, driven
 // through FB_MonetCabinetProbe) and its bCloseRoofRequest (#24 D9); no telescope is passed, so nothing is parked.
 // Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs: FB_MonetCabinetControl as BROTLib.I_Cabinet (X1).
+// Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge: the error lamp for the E-stop and the pending safety acknowledge (MONETN#84).
 // Safety_Items_Decode_The_Info_Blocks: FB_MonetSafetyHandling as BROTLib.I_SafetyDiagnostics (X4), driven through FB_MonetSafetyProbe.
 FUNCTION_BLOCK FB_MonetTempSensor_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
@@ -18,6 +19,7 @@ Over_Range_Is_Invalid();
 Recovers_After_Wire_Break();
 Cabinet_Over_Temp_Requests_Roof_Close();
 Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs();
+Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge();
 Safety_Items_Decode_The_Info_Blocks();
 ]]></ST>
     </Implementation>
@@ -147,6 +149,36 @@ fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyErro
 AssertTrue(Condition := ipCab.SafetyAckPending AND NOT ipCab.EstopActive AND NOT ipCab.SafetyError AND NOT ipCab.PendantActive, Message := 'only SafetyAckPending');
 fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := TRUE);
 AssertTrue(Condition := ipCab.PendantActive AND NOT ipCab.EstopActive AND NOT ipCab.SafetyError AND NOT ipCab.SafetyAckPending, Message := 'only PendantActive');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge" Id="{6d1f3a52-8c47-4e90-b2a6-0f9e71c5d843}">
+      <Declaration><![CDATA[// MONETN#84: MAIN sets the blink mode every scan (off here, as with no error); the E-stop and the pending acknowledge light the lamp
+// anyway, and the lamp goes off again once both are FALSE. An error lamp request from MAIN still works.
+METHOD PRIVATE Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge
+VAR
+	fbComm	: FB_NullComm;
+	fbCab	: FB_MonetCabinetProbe(comm := fbComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertFalse(Condition := fbCab.outLampError, Message := 'no error: lamp off');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := TRUE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertTrue(Condition := fbCab.outLampError, Message := 'E-stop pressed: lamp on');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := TRUE, bPendantActive := FALSE);
+AssertTrue(Condition := fbCab.outLampError, Message := 'released, acknowledge pending: lamp on');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.off);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertFalse(Condition := fbCab.outLampError, Message := 'acknowledged: lamp off again');
+fbCab.SetBlinkError(mode := BROTLib.E_Blink.on);
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := FALSE);
+AssertTrue(Condition := fbCab.outLampError, Message := 'MAIN error request still lights the lamp');
 TEST_FINISHED();
 ]]></ST>
       </Implementation>
