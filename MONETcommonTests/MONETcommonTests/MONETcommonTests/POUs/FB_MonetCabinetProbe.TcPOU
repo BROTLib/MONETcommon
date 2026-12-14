@@ -8,11 +8,15 @@ FUNCTION_BLOCK FB_MonetCabinetProbe EXTENDS MONETcommon.FB_MonetCabinetControl
 VAR_INPUT
 	fCabinetTempIn	: REAL;	// BT1 in °C, written to inCabinetTemp
 	bKeyLocalIn		: BOOL;	// the Local/Remote key, written to inKeyLocal (TRUE = Local)
+	bKeyClearIn		: BOOL;	// the brake-clear key, written to inKeyClearBrakes (#302)
+	bResetIn		: BOOL;	// the Reset button, written to inButtonReset (#302)
 END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[inCabinetTemp := REAL_TO_INT(fCabinetTempIn * 10.0);
 inKeyLocal := bKeyLocalIn;
+inKeyClearBrakes := bKeyClearIn;
+inButtonReset := bResetIn;
 SUPER^();
 ]]></ST>
     </Implementation>

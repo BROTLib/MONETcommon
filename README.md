@@ -48,7 +48,7 @@ were orphaned forks of HalfBROT's actively-maintained versions.
 | `FB_MonetTelescopeControl` | Full Alt-Az telescope lifecycle — extends `FB_AltAzTelescopeControl` (BROTLib) |
 | `FB_MonetSafetyHandling` | TwinSAFE startup/safety handling — E-stop, STO reset for all three axes |
 | `FB_MonetPendantControl` | Manual hand pendant (BCD selector + buttons) |
-| `FB_MonetCabinetControl` | Cabinet physical I/O — buttons, switches, lamps, temperature |
+| `FB_MonetCabinetControl` | Cabinet physical I/O — buttons, switches, lamps, temperature; brake release with the brake-clear key only with the covers open ([below](#brake-release-at-the-cabinet-302)) |
 | `FB_MonetPowerMonitoring` | Three-phase power-quality monitoring |
 | `FB_MonetPendantControl` covers | Selection 1-3 with the key on: hold-to-run open/close of all covers via `HalfBROT.FB_CoverControl` (one copy since 0.10.0, needs HalfBROT with `Stop()`) |
 | `FB_MonetMqttWatchdog` | Parks the telescope and closes the roof after 30 s without an MQTT broker connection (armed after the first connect) |
@@ -331,6 +331,26 @@ RT (x64/x86), TwinCAT CE7 (ARMV7), TwinCAT OS (ARMT2)) and referenced from the
 MONETN / MONETS application projects.
 
 **CI.** `.github/workflows/tcbuild.yml` builds `MONETcommon.sln` with [`tctool`](https://github.com/BROTLib/TcTool) on every push (self-hosted runner, never on pull requests) and runs the TcUnit tests of `MONETcommonTests` on the user-mode runtime (see `MONETcommonTests/README.md`). A green run means the project compiles and the tests passed, or that they were skipped with a warning because the TwinCAT license or runtime is missing; `tctool` exit code 1 (built with warnings) counts as success.
+
+## Brake release at the cabinet ([#302](https://github.com/BROTLib/MONETcommon/issues/302))
+
+MONET/N is not balanced with the mirror covers closed, so in local mode the brake-clear key releases the Az/El brake
+only while all covers are open (`bCoversOpen`, `MAIN`: `CoverControl.Opened`). The brake closes again when they leave
+open, and a key that is already on releases nothing when they reach open: turn it off and on. Both telescopes use the
+same rule. The brake is shared, so the azimuth cannot be moved with closed covers either.
+
+**Maintenance override** (a cover that does not reach its open switch, work with closed covers): hold the cabinet
+**Reset** button for 3 s (`tBrakeOverrideHold`) and turn the brake-clear key on while still holding it. It lasts until the
+key is turned off or local mode is left, and is logged as a warning. Balance is the operator's responsibility then.
+
+`MAIN` wiring, in the local branch:
+
+```
+brakeClearing := CabinetControl.bBrakeClearing;
+HydraulicsControl.ManualBrake(CabinetControl.bBrakeRelease);
+```
+
+`AreBrakesCleared()` stays the raw key and does not know about the covers.
 
 ## Startup readiness (READY_STATE)
 
