@@ -85,6 +85,9 @@ emergency park by itself (brake closed, covers closed, hydraulics off,
 `bIsParked`); not during an E-stop (the E-stop holds its own park until the release, below), not when already parked, and not for
 command-level (software) errors other than the state-machine timeouts (below). `power=1` is refused until the park is
 finished, `stop=1` cancels it; recover with `reset=1`, then `power=1`.
+`power=1` is also refused while a drive is not in EtherCAT OP (`azimuth drive
+not in EtherCAT OP (state 0x0012)`), before the covers open; this needs the
+drive's InfoData state linked and `bMonitorDriveState` on the HalfBROT axis.
 `bIsParked` drops with the cover command of a power-on, so a park during a
 power-on closes the covers again. Exception: an azimuth/elevation error in the
 first power-on after a PLC restart (the Wake&Shake fault) does not park; the
