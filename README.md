@@ -385,6 +385,19 @@ attempt clears `bPowerFailure`; it does not wait for that startup to complete.
 A transient operational interlock gates online without erasing completed startup.
 Explicit suspension still aborts readiness and is not changed by the interlock correction.
 
+### Power-on on Local
+
+`FB_MonetLocalPowerOn` (`BROTLib.I_LocalPowerOn`, requested from the HMI) powers the telescope on with the cabinet switch
+on Local. A request only arms it; the cabinet Start button within 30 s starts it. Conditions, all the time: switch on
+Local, brake-clear key on, pendant enable key off, no E-stop, safety error or power failure, no pending park. Stop (HMI,
+MQTT), the cabinet Stop button or a lost condition abort it. Differences to a power-on in Remote:
+
+- no move to HOME: calibrated axes stay where they are, the others are homed (the covers open as always);
+- no automatic park (error, timeout, idle) and no horizon guard: an error stops;
+- the telescope does not become online and `InitRequired` stays: `power=1` is still needed back in Remote.
+
+MAIN calls it before the telescope and runs the telescope body while `bRunAutomatic`; `eTelescopeMode` stays manual.
+
 ### Manual to automatic ([#72](https://github.com/BROTLib/MONETcommon/issues/72))
 
 After **any** manual interval (`manual` or `off`) a new explicit Init (`power=1`) is required before the telescope moves

@@ -19,7 +19,7 @@
     <Company>IAG</Company>
     <Released>false</Released>
     <Title>MONETcommon</Title>
-    <ProjectVersion>0.29.0</ProjectVersion>
+    <ProjectVersion>0.31.0</ProjectVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="E_CommandDecision.TcDUT">
@@ -77,6 +77,9 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="FB_MonetMqttWatchdog.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_MonetLocalPowerOn.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="FB_MonetPendantControl.TcPOU">
