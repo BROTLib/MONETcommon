@@ -58,9 +58,9 @@ IF fbCore.bExtError THEN
 	nInjectedId := 16#4257;	// Motion commands are not allowed for external setpoint generated axis
 END_IF
 
-// the real control body clears the levels like this: the move on MoveDone, the stop on StopDone, the homing request
-// once the axis is calibrated and the homing procedure is over
-IF fbCore.bMoveDone THEN
+// the real control body clears the levels like this: the move on MoveDone, an error or a reset (HalfBROT#188), the stop on StopDone,
+// the homing request once the axis is calibrated and the homing procedure is over
+IF fbCore.bMoveDone OR bReset OR bInjected THEN
 	bMoveAxis := FALSE;
 END_IF
 IF fbCore.bStopDone THEN
