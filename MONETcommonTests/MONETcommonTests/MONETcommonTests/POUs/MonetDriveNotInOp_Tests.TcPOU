@@ -168,6 +168,7 @@ nCycles := nCycles + 1;
 IF nCycles = 1 THEN
 	rig.SetManual(TRUE);
 	rig.SetDriveMonitor(TRUE);
+	rig.SetDriveState(16#0008, 16#0008, 16#0008);	// all in OP: the drive check comes before the manual-mode check in Init(), the reason under test is the mode
 ELSIF nCycles > 3 THEN
 	rig.fbTel.Init();
 	AssertTrue(Condition := rig.fbTel.bInitRefused, Message := 'R6 refused');
