@@ -136,6 +136,9 @@
     <Compile Include="POUs\MonetStopWhileTracking_Tests.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="POUs\MonetDriveNotInOp_Tests.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\MonetParkDuringPowerOn_Tests.TcPOU">
       <SubType>Code</SubType>
     </Compile>
@@ -188,11 +191,11 @@
       <Namespace>MONETcommon</Namespace>
     </PlaceholderReference>
     <PlaceholderReference Include="BROTLib">
-      <DefaultResolution>BROTLib, 0.26.0 (BROT)</DefaultResolution>
+      <DefaultResolution>BROTLib, 0.33.0 (BROT)</DefaultResolution>
       <Namespace>BROTLib</Namespace>
     </PlaceholderReference>
     <PlaceholderReference Include="HalfBROT">
-      <DefaultResolution>HalfBROT, 0.17.1 (BROT)</DefaultResolution>
+      <DefaultResolution>HalfBROT, 0.18.0 (BROT)</DefaultResolution>
       <Namespace>HalfBROT</Namespace>
     </PlaceholderReference>
     <PlaceholderReference Include="AstroBROT">

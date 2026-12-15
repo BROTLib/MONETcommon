@@ -135,6 +135,7 @@ VAR
 	sInitRefusedReason	: STRING(80);
 	nInitRefusedLevel	: UDINT;
 	InitRefusedEvent	: FB_EventLog;
+	sDriveNotInOpReason	: STRING(80);	// built by _DriveNotInOp
 
 	// #2: F_AxisTurn found a turn of the target inside the axis limits. No turn: a goto/track is not started (or a
 	// running track stops) and AzimuthNoTurnEvent / DerotatorNoTurnEvent warn. Taken before the dispatch below can
@@ -1571,6 +1572,48 @@ CASE eParkStage OF
 			END_IF
 END_CASE
 // #279: the park progress is logged in _LogEvents (FB_MonetParkLog), after the 'PARK commencing' of this scan
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_DriveNotInOp" Id="{f021f9fa-ee3b-41f3-8f3a-db90fef28a24}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// TRUE if a watched drive (HalfBROT bMonitorDriveState) is not in EtherCAT OP; sDriveNotInOpReason names it for Init().
+METHOD PRIVATE _DriveNotInOp : BOOL
+VAR
+	nDrives	: UINT;
+	sDrive	: STRING(12);	// the first one in the order azimuth, elevation, derotator
+	nState	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[sDriveNotInOpReason := '';
+// #156: Init() can run before the first automatic scan assigned the axis references (Visu switch in manual mode)
+IF NOT (__ISVALIDREF(fbAzimuth) AND __ISVALIDREF(fbElevation) AND __ISVALIDREF(fbDerotator)) THEN
+	RETURN;
+END_IF
+IF fbDerotator.DriveNotInOp THEN
+	nDrives := nDrives + 1;
+	sDrive := 'derotator';
+	nState := fbDerotator.DriveState;
+END_IF
+IF fbElevation.DriveNotInOp THEN
+	nDrives := nDrives + 1;
+	sDrive := 'elevation';
+	nState := fbElevation.DriveState;
+END_IF
+IF fbAzimuth.DriveNotInOp THEN
+	nDrives := nDrives + 1;
+	sDrive := 'azimuth';
+	nState := fbAzimuth.DriveState;
+END_IF
+IF nDrives = 0 THEN
+	RETURN;
+END_IF
+// '0x0012' is the first six characters of the state text
+sDriveNotInOpReason := CONCAT(sDrive, CONCAT(' drive not in EtherCAT OP (state ', CONCAT(LEFT(BROTLib.F_EcStateText(nState), 6), ')')));
+IF nDrives > 1 THEN
+	sDriveNotInOpReason := CONCAT(sDriveNotInOpReason, CONCAT(', +', CONCAT(UINT_TO_STRING(nDrives - 1), ' more')));
+END_IF
+_DriveNotInOp := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
@@ -3068,6 +3111,13 @@ IF bStopActive OR bParkActive OR bParkAfterStop THEN
         ELSE
             sInitRefusedReason := 'park in progress, send stop to cancel it';
         END_IF
+    END_IF
+// a drive that is not in EtherCAT OP cannot be enabled (NC 0x4466/0x4655): refuse before the covers open
+ELSIF _DriveNotInOp() THEN
+    IF NOT bInitRefused THEN
+        bInitRefused := TRUE;
+        nInitRefusedLevel := ADSLOG_MSGTYPE_WARN;
+        sInitRefusedReason := sDriveNotInOpReason;
     END_IF
 // AcceptInit refuses while a startup runs or completed (also across a transient interlock, -2), and while suspended.
 ELSIF fbStartup.AcceptInit() THEN
