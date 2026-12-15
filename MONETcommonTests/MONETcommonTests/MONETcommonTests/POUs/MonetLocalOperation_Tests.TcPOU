@@ -1,9 +1,10 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
   <POU Name="MonetLocalOperation_Tests" Id="{207ef6d4-33bb-4587-b50a-67ee32a2eed6}" SpecialFunc="None">
-    <Declaration><![CDATA[// Power-on and park with the cabinet switch on Local (FB_MonetLocalOperation, StartLocalPowerOn and StartLocalPark) on mock axes. Every test owns a rig.
+    <Declaration><![CDATA[// Power-on and park with the cabinet switch on Local (FB_MonetLocalOperation, StartLocalPowerOn and StartLocalPark) on mock axes. Every test owns a rig, created with __NEW in its turn and freed when it is finished.
 FUNCTION_BLOCK MonetLocalOperation_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
+	nCur	: INT := 1;	// the test whose turn it is: the tests run one after another and create their rig with __NEW, so one rig exists at a time (see MonetErrorPark_Tests)
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -43,7 +44,8 @@ F_Note(bFailed := NOT bOk, sText := sText);
       <Declaration><![CDATA[// Confirmed at the cabinet: covers open, drives on, axes homed; no move to HOME, never online, Init still required in Remote.
 METHOD PRIVATE Completes_Powered_But_Not_Online
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	bRan		: BOOL;
@@ -53,6 +55,20 @@ END_VAR
         <ST><![CDATA[TEST('Completes_Powered_But_Not_Online');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 1 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -102,6 +118,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -109,7 +130,8 @@ END_CASE
       <Declaration><![CDATA[// Without the Start button nothing moves and the request expires (tConfirmTimeout, 1 s on the rig).
 METHOD PRIVATE Not_Confirmed_Does_Nothing
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 END_VAR
@@ -118,6 +140,20 @@ END_VAR
         <ST><![CDATA[TEST('Not_Confirmed_Does_Nothing');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 2 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -149,6 +185,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -156,7 +197,8 @@ END_CASE
       <Declaration><![CDATA[// The pendant wins.
 METHOD PRIVATE Pendant_Key_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 END_VAR
@@ -165,6 +207,20 @@ END_VAR
         <ST><![CDATA[TEST('Pendant_Key_Aborts');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 3 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -199,6 +255,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -206,7 +267,8 @@ END_CASE
       <Declaration><![CDATA[// Without the brake-clear key the brakes may not open.
 METHOD PRIVATE Brake_Key_Off_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 END_VAR
@@ -215,6 +277,20 @@ END_VAR
         <ST><![CDATA[TEST('Brake_Key_Off_Aborts');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 4 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -249,6 +325,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -256,7 +337,8 @@ END_CASE
       <Declaration><![CDATA[// Stop() from the HMI or MQTT, sent while the body runs.
 METHOD PRIVATE Stop_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 END_VAR
@@ -265,6 +347,20 @@ END_VAR
         <ST><![CDATA[TEST('Stop_Aborts');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 5 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -299,6 +395,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -306,7 +407,8 @@ END_CASE
       <Declaration><![CDATA[// A park (watchdog, cabinet over-temperature) ends the local power-on; it stays pending for the return to Remote.
 METHOD PRIVATE Park_Aborts_And_Does_Not_Drive
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 END_VAR
@@ -315,6 +417,20 @@ END_VAR
         <ST><![CDATA[TEST('Park_Aborts_And_Does_Not_Drive');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 6 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -349,6 +465,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -356,7 +477,8 @@ END_CASE
       <Declaration><![CDATA[// Remote, no brake-clear key, pendant key: not available.
 METHOD PRIVATE Refused_Without_Conditions
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 END_VAR
@@ -365,6 +487,20 @@ END_VAR
         <ST><![CDATA[TEST('Refused_Without_Conditions');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 7 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -391,6 +527,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -526,7 +667,8 @@ END_CASE
 // parked, suspended again, never online, Init still required.
 METHOD PRIVATE Park_Completes_Parked_Not_Online
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -541,6 +683,20 @@ END_VAR
         <ST><![CDATA[TEST('Park_Completes_Parked_Not_Online');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 8 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -602,6 +758,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -609,7 +770,8 @@ END_CASE
       <Declaration><![CDATA[// Without the Start button nothing moves and the request expires (tConfirmTimeout, 1 s on the rig).
 METHOD PRIVATE Park_Not_Confirmed_Does_Nothing
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -620,6 +782,20 @@ END_VAR
         <ST><![CDATA[TEST('Park_Not_Confirmed_Does_Nothing');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 9 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -653,6 +829,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -661,7 +842,8 @@ END_CASE
 // still drive to the park position and close the covers.
 METHOD PRIVATE Park_Clears_A_Stale_Parked_Flag
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -673,6 +855,20 @@ END_VAR
         <ST><![CDATA[TEST('Park_Clears_A_Stale_Parked_Flag');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 10 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -709,6 +905,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -716,7 +917,8 @@ END_CASE
       <Declaration><![CDATA[// Stop() from the HMI or MQTT while the axes move: a ramp stop, the axes stand, the covers stay open, no park.
 METHOD PRIVATE Park_Stop_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -728,9 +930,28 @@ END_VAR
 IF nStep >= 90 THEN
 	RETURN;
 END_IF
+IF nCur <> 11 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 rig.Scan();
 nCycles := nCycles + 1;
 RunAbort(rig, nStep, nCycles, nPh, fPos0, 1);
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -738,7 +959,8 @@ RunAbort(rig, nStep, nCycles, nPh, fPos0, 1);
       <Declaration><![CDATA[// The pendant enable key while the axes move: the park is stopped.
 METHOD PRIVATE Park_Pendant_Key_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -750,9 +972,28 @@ END_VAR
 IF nStep >= 90 THEN
 	RETURN;
 END_IF
+IF nCur <> 12 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 rig.Scan();
 nCycles := nCycles + 1;
 RunAbort(rig, nStep, nCycles, nPh, fPos0, 2);
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -760,7 +1001,8 @@ RunAbort(rig, nStep, nCycles, nPh, fPos0, 2);
       <Declaration><![CDATA[// The brake-clear key off while the axes move: the park is stopped.
 METHOD PRIVATE Park_Brake_Key_Off_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -772,9 +1014,28 @@ END_VAR
 IF nStep >= 90 THEN
 	RETURN;
 END_IF
+IF nCur <> 13 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 rig.Scan();
 nCycles := nCycles + 1;
 RunAbort(rig, nStep, nCycles, nPh, fPos0, 3);
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -782,7 +1043,8 @@ RunAbort(rig, nStep, nCycles, nPh, fPos0, 3);
       <Declaration><![CDATA[// The E-stop while the axes move: the park ends, nothing resumes.
 METHOD PRIVATE Park_Estop_Aborts
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -794,9 +1056,28 @@ END_VAR
 IF nStep >= 90 THEN
 	RETURN;
 END_IF
+IF nCur <> 14 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 rig.Scan();
 nCycles := nCycles + 1;
 RunAbort(rig, nStep, nCycles, nPh, fPos0, 4);
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -805,7 +1086,8 @@ RunAbort(rig, nStep, nCycles, nPh, fPos0, 4);
 // hydraulics off, parked, never online.
 METHOD PRIVATE Cold_Park_Parks_In_Place
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -817,6 +1099,20 @@ END_VAR
         <ST><![CDATA[TEST('Cold_Park_Parks_In_Place');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 15 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -853,6 +1149,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -861,7 +1162,8 @@ END_CASE
 // covers closed) and the local park ends parked in place.
 METHOD PRIVATE Park_Error_Ends_In_Place
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -872,6 +1174,20 @@ END_VAR
         <ST><![CDATA[TEST('Park_Error_Ends_In_Place');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 16 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -916,6 +1232,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -923,7 +1244,8 @@ END_CASE
       <Declaration><![CDATA[// One local operation at a time: while one is armed or running the other is refused, and Kind tells which one it is.
 METHOD PRIVATE Power_On_And_Park_Exclude_Each_Other
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nPh			: INT;
@@ -934,6 +1256,20 @@ END_VAR
         <ST><![CDATA[TEST('Power_On_And_Park_Exclude_Each_Other');
 IF nStep >= 90 THEN
 	RETURN;
+END_IF
+IF nCur <> 17 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
 END_IF
 rig.Scan();
 nCycles := nCycles + 1;
@@ -995,6 +1331,11 @@ CASE nStep OF
 		TEST_FINISHED();
 	END_IF
 END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
