@@ -2,12 +2,15 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
   <POU Name="MonetDriveNotInOp_Tests" Id="{dfb1f43a-0f93-48ed-8a62-6c5a93c142d2}" SpecialFunc="None">
     <Declaration><![CDATA[// power=1 with a drive that is not in EtherCAT OP (specs/plans/2026-12-14-drive-not-in-op.md, stage 1).
-FUNCTION_BLOCK MonetDriveNotInOp_Tests EXTENDS TcUnit.FB_TestSuite
+// Also runs the tests of MonetLocalOperation_Tests (its base): one more TcUnit suite does not fit into the data of the test project
+// (CI: the PLC did not start with 33 suites, see MONETcommonTests/README.md), so that suite is not instantiated in MAIN.
+FUNCTION_BLOCK MonetDriveNotInOp_Tests EXTENDS MonetLocalOperation_Tests
 VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[Without_The_Monitor_A_State_Of_Zero_Does_Not_Refuse();
+      <ST><![CDATA[SUPER^();
+Without_The_Monitor_A_State_Of_Zero_Does_Not_Refuse();
 A_Drive_Not_In_Op_Refuses_The_PowerOn();
 Back_In_Op_The_PowerOn_Is_Accepted();
 Init_In_Manual_From_A_Cold_Start_Does_Not_Fault();
