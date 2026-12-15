@@ -666,6 +666,7 @@ VAR_INST
 	nCycles		: UINT;
 	nPh			: INT;
 	fPos0		: LREAL;
+	pParked		: POINTER TO BOOL;
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -678,7 +679,10 @@ nCycles := nCycles + 1;
 CASE nStep OF
 0:
 	IF PoweredOn(rig, nPh, nCycles) THEN
-		rig.fbTel.bIsParked := TRUE;	// the stale flag
+		pParked := ADR(rig.fbTel.bIsParked);	// an output of the telescope: written through a pointer, like the rig does for the axes
+		IF pParked <> 0 THEN
+			pParked^ := TRUE;	// the stale flag
+		END_IF
 		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
 		nStep := 10;
 		nCycles := 0;
