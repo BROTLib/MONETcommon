@@ -409,12 +409,15 @@ VAR
 	sInitRequiredMessage	: STRING(80);
 	nInitRequiredLevel		: UDINT;
 	InitRequiredEvent		: FB_EventLog;
-	// Local power-on (StartLocalPowerOn)
+	// Local power-on (StartLocalPowerOn) and local park (StartLocalPark): one at a time
 	bLocalPowerOn			: BOOL;		// requested or running
 	bLocalPowerOnStart		: BOOL;		// Init() is still to be called
-	bLocalPowerOnEnded		: BOOL;		// ended, not yet suspended again: Suspended stays TRUE
+	bLocalPowerOnEnded		: BOOL;		// either operation ended, not yet suspended again: Suspended stays TRUE
 	bLocalPowerOnCompleted	: BOOL;
-	tonLocalPowerOnStart	: TON;		// a stale stop has to settle before Init()
+	bLocalPark				: BOOL;		// requested or running
+	bLocalParkStart			: BOOL;		// Park() is still to be called
+	bLocalParkCompleted		: BOOL;
+	tonLocalPowerOnStart	: TON;		// a stale stop has to settle before Init() or Park()
 	nStopCount				: UDINT;
 END_VAR
 VAR CONSTANT
@@ -439,7 +442,7 @@ METHOD PROTECTED _ScanBegin
         <ST><![CDATA[nScan := nScan + 1;		// #251
 bSuspended := FALSE;	// X2: this scan runs the automatic body
 bSuspendStop := FALSE;	// #118: back in automatic the body owns a running stop again (it continues the same transaction)
-IF NOT bLocalPowerOn THEN
+IF NOT bLocalPowerOn AND NOT bLocalPark THEN
 	bLocalPowerOnEnded := FALSE;
 END_IF
 // local power-on: Init() once a stop that was sent while suspended has settled
@@ -452,6 +455,21 @@ IF bLocalPowerOn AND bLocalPowerOnStart THEN
 	ELSIF tonLocalPowerOnStart.Q THEN
 		bLocalPowerOnStart := FALSE;
 		bLocalPowerOn := FALSE;
+		bLocalPowerOnEnded := TRUE;
+	END_IF
+END_IF
+// local park: Park() once a stop that was sent while suspended has settled. bIsParked is cleared only by a power-on, so after
+// covers or axes were operated by hand on Local it would still be TRUE and the park would end at once.
+IF bLocalPark AND bLocalParkStart THEN
+	tonLocalPowerOnStart(IN := TRUE, PT := T#10S);
+	IF NOT bStopActive THEN
+		bLocalParkStart := FALSE;
+		bLocalParkCompleted := FALSE;
+		bIsParked := FALSE;
+		Park();
+	ELSIF tonLocalPowerOnStart.Q THEN
+		bLocalParkStart := FALSE;
+		bLocalPark := FALSE;
 		bLocalPowerOnEnded := TRUE;
 	END_IF
 END_IF
@@ -814,8 +832,9 @@ METHOD PROTECTED _Guards
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// If the Telescope dips under the fHorizon (e.g. while tracking, stop and gohome)
-// not during a local power-on: it does not move an axis to a target, and the pendant may have left the elevation low
-IF NOT bLocalPowerOn AND fbElevation.Calibrated AND fElevationCurrent < (fHorizon + stMotionUsed.fHorizonMargin) THEN
+// not during a local power-on: it does not move an axis to a target, and the pendant may have left the elevation low; and not during a
+// local park, which drives up to the park position from wherever the elevation is
+IF NOT (bLocalPowerOn OR bLocalPark) AND fbElevation.Calibrated AND fElevationCurrent < (fHorizon + stMotionUsed.fHorizonMargin) THEN
 	IF NOT bStopped AND NOT bGoHomeActive THEN
 		bStopActive := TRUE;
 	ELSIF NOT bHomeBelowHorizon AND NOT bInitRequired THEN	// #72: no automatic motion before the Init that follows manual mode
@@ -831,7 +850,7 @@ METHOD PROTECTED _Timers
       <Implementation>
         <ST><![CDATA[tpPowerOnWarning(IN := bPowerActive OR (NOT fbElevation.bEnable AND fbBrake.BrakeOpen), PT := T#250MS);
 
-tonPowerTimeout(IN := TCS_command = E_TCSCommand.no_command AND NOT bIsParked AND NOT bLocalPowerOn, PT := stMotionUsed.tIdleParkTimeout, nDivisor := nTimeDivisor);
+tonPowerTimeout(IN := TCS_command = E_TCSCommand.no_command AND NOT bIsParked AND NOT (bLocalPowerOn OR bLocalPark), PT := stMotionUsed.tIdleParkTimeout, nDivisor := nTimeDivisor);
 // #17: state-machine timeouts, checked in _GotoTelescope/_HomeTelescope/_SlewTelescope (which raise the error and
 // clear the flag, so the timer resets on the next scan)
 tonGotoTimeout(IN := bGotoActive, PT := stMotionUsed.tStateMachineTimeout, nDivisor := nTimeDivisor);
@@ -1278,6 +1297,12 @@ METHOD PROTECTED _EndOfScan
         <ST><![CDATA[// a local power-on that ended without completing (error, stop, reset, refused Init): after its ramp stop has settled
 IF bLocalPowerOn AND NOT bLocalPowerOnStart AND NOT bPowerActive AND NOT bStopActive THEN
 	bLocalPowerOn := FALSE;
+	bLocalPowerOnEnded := TRUE;
+END_IF
+// a local park ends parked, or stopped (an error ends in place: its emergency park is queued behind the stop and counts as the park)
+IF bLocalPark AND NOT bLocalParkStart AND NOT bParkActive AND NOT bParkAfterStop AND NOT bStopActive THEN
+	bLocalParkCompleted := bIsParked;
+	bLocalPark := FALSE;
 	bLocalPowerOnEnded := TRUE;
 END_IF]]></ST>
       </Implementation>
@@ -1814,30 +1839,61 @@ END_CASE]]></ST>
       </Implementation>
     </Method>
     <Method Name="StartLocalPowerOn" Id="{605d5eb6-5bc2-43df-8771-4c258db743c2}">
-      <Declaration><![CDATA[// A power-on with the cabinet switch on Local, called by FB_MonetLocalPowerOn after the confirmation at the cabinet; MAIN
-// then calls the body instead of SuspendAutomatic until LocalPowerOnActive falls. Differences to a normal power-on: no move to
+      <Declaration><![CDATA[// A power-on with the cabinet switch on Local, called by FB_MonetLocalOperation after the confirmation at the cabinet; MAIN
+// then calls the body instead of SuspendAutomatic until LocalOperationActive falls. Differences to a normal power-on: no move to
 // HOME (calibrated axes stay where they are, the others are homed), no automatic park (error, timeout, idle), no horizon guard,
 // and it does not make the telescope online: bInitRequired stays, so no move is accepted. FALSE: a park is pending.
 METHOD StartLocalPowerOn : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[StartLocalPowerOn := NOT bLocalPowerOn AND NOT bParkActive AND NOT bParkAfterStop;
+        <ST><![CDATA[StartLocalPowerOn := NOT bLocalPowerOn AND NOT bLocalPark AND NOT bParkActive AND NOT bParkAfterStop;
 IF StartLocalPowerOn THEN
 	bLocalPowerOn := TRUE;
 	bLocalPowerOnCompleted := FALSE;
+	bLocalParkCompleted := FALSE;
 	bLocalPowerOnStart := TRUE;	// Init() in the next body scan (_ScanBegin)
 	bLocalPowerOnEnded := FALSE;
 	tonLocalPowerOnStart(IN := FALSE, PT := T#10S);
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Method Name="AbortLocalPowerOn" Id="{7a4bc2c1-0d33-4278-9d24-08d745ae9457}">
-      <Declaration><![CDATA[// Ends a local power-on before it has completed (a condition of FB_MonetLocalPowerOn is lost, or Stop). The same abort as the
-// switch to manual during a power-on; SuspendAutomatic then stops an axis that is still homing. The covers are stopped too.
-METHOD AbortLocalPowerOn
+    <Method Name="StartLocalPark" Id="{d3a7c1e4-6b52-4f0d-8a91-2e4c5b7f9a10}">
+      <Declaration><![CDATA[// A park with the cabinet switch on Local, called by FB_MonetLocalOperation after the confirmation at the cabinet; MAIN then calls
+// the body instead of SuspendAutomatic until LocalOperationActive falls. The normal park stages: the three axes drive to the park position
+// if they are calibrated, enabled and the brake is open (otherwise a park in place), the axes are disabled, the brake closes, only then
+// the covers close and the hydraulics go off. Not online afterwards: bInitRequired stays. FALSE: another operation or a park is pending.
+METHOD StartLocalPark : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bLocalPowerOn THEN
+        <ST><![CDATA[StartLocalPark := NOT bLocalPowerOn AND NOT bLocalPark AND NOT bParkActive AND NOT bParkAfterStop;
+IF StartLocalPark THEN
+	bLocalPark := TRUE;
+	bLocalParkCompleted := FALSE;
+	bLocalPowerOnCompleted := FALSE;
+	bLocalParkStart := TRUE;	// Park() in the next body scan (_ScanBegin)
+	bLocalPowerOnEnded := FALSE;
+	tonLocalPowerOnStart(IN := FALSE, PT := T#10S);
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="AbortLocalOperation" Id="{7a4bc2c1-0d33-4278-9d24-08d745ae9457}">
+      <Declaration><![CDATA[// Ends a local operation before it has completed (a condition of FB_MonetLocalOperation is lost, or Stop). A power-on: the same abort as the
+// switch to manual during a power-on; SuspendAutomatic then stops an axis that is still homing. The covers are stopped too.
+// A park: a Stop() (ramp, MC_Stop: clearing the move requests would not stop a running move); the body goes on until the stop has settled.
+METHOD AbortLocalOperation
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF bLocalPark THEN
+	IF bLocalParkStart THEN
+		bLocalParkStart := FALSE;
+		bLocalPark := FALSE;
+		bLocalPowerOnEnded := TRUE;
+	ELSIF NOT bStopActive THEN
+		Stop();
+	END_IF
+	RETURN;
+END_IF
+IF NOT bLocalPowerOn THEN
 	RETURN;
 END_IF
 bLocalPowerOn := FALSE;
@@ -1855,27 +1911,27 @@ IF fbStartup.Initializing OR bPowerActive THEN
 END_IF]]></ST>
       </Implementation>
     </Method>
-    <Property Name="LocalPowerOnActive" Id="{122ca261-da0f-4c30-a69a-f44d2efc363b}">
-      <Declaration><![CDATA[// A local power-on is requested or running.
-PROPERTY LocalPowerOnActive : BOOL]]></Declaration>
+    <Property Name="LocalOperationActive" Id="{122ca261-da0f-4c30-a69a-f44d2efc363b}">
+      <Declaration><![CDATA[// A local power-on or park is requested or running.
+PROPERTY LocalOperationActive : BOOL]]></Declaration>
       <Get Name="Get" Id="{12c22d16-182c-44aa-9994-ac8a151ce231}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
         <Implementation>
-          <ST><![CDATA[LocalPowerOnActive := bLocalPowerOn;]]></ST>
+          <ST><![CDATA[LocalOperationActive := bLocalPowerOn OR bLocalPark;]]></ST>
         </Implementation>
       </Get>
     </Property>
-    <Property Name="LocalPowerOnCompleted" Id="{e2ba3dc0-e5e0-4322-8995-a3b07c77ffa7}">
-      <Declaration><![CDATA[// The last local power-on reached its end.
-PROPERTY LocalPowerOnCompleted : BOOL]]></Declaration>
+    <Property Name="LocalOperationCompleted" Id="{e2ba3dc0-e5e0-4322-8995-a3b07c77ffa7}">
+      <Declaration><![CDATA[// The last local power-on reached its end, or the last local park ended parked.
+PROPERTY LocalOperationCompleted : BOOL]]></Declaration>
       <Get Name="Get" Id="{a8e3b779-8983-45ba-9b90-78ca80217f36}">
         <Declaration><![CDATA[VAR
 END_VAR
 ]]></Declaration>
         <Implementation>
-          <ST><![CDATA[LocalPowerOnCompleted := bLocalPowerOnCompleted;]]></ST>
+          <ST><![CDATA[LocalOperationCompleted := bLocalPowerOnCompleted OR bLocalParkCompleted;]]></ST>
         </Implementation>
       </Get>
     </Property>
@@ -1892,7 +1948,7 @@ END_VAR
       </Get>
     </Property>
     <Property Name="StopCount" Id="{725903a7-319f-4b6b-aea6-b45d7855dfa5}">
-      <Declaration><![CDATA[// +1 per Stop(); FB_MonetLocalPowerOn detects a stop by the change, also one sent while suspended.
+      <Declaration><![CDATA[// +1 per Stop(); FB_MonetLocalOperation detects a stop by the change, also one sent while suspended.
 PROPERTY StopCount : UDINT]]></Declaration>
       <Get Name="Get" Id="{56188b59-7ade-476e-84ea-c9901263ce46}">
         <Declaration><![CDATA[VAR
@@ -1924,6 +1980,8 @@ END_VAR
       <Implementation><ST><![CDATA[bSuspended := TRUE;	// X2: I_TelescopeStatus.Suspended
 bLocalPowerOn := FALSE;
 bLocalPowerOnStart := FALSE;
+bLocalPark := FALSE;
+bLocalParkStart := FALSE;
 bLocalPowerOnEnded := FALSE;
 // #156: the axis references are assigned only by the telescope body. After a start in manual (key on Local) they are still
 // unassigned, so the axis part is skipped until the first automatic scan. The rest (events, READY_STATE) does not use them.
@@ -2452,7 +2510,7 @@ IF bInitRequiredLog THEN
 		sInitRequiredMessage := 'automatic mode: init required (manual mode since last startup)';
 	END_IF
 END_IF
-InitRequiredEvent(	Trigger := bInitRequiredLog AND NOT bLocalPowerOn,	// the text says automatic mode
+InitRequiredEvent(	Trigger := bInitRequiredLog AND NOT (bLocalPowerOn OR bLocalPark),	// the text says automatic mode
 				Level := nInitRequiredLevel,
 				FormatString := '%s',
 				OnMessage := sInitRequiredMessage,
@@ -3460,8 +3518,8 @@ END_VAR
 END_VAR
 ]]></Declaration>
         <Implementation>
-          <ST><![CDATA[// TRUE also while a local power-on runs the body: no telescope command is offered then
-Suspended := bSuspended OR bLocalPowerOn OR bLocalPowerOnEnded;]]></ST>
+          <ST><![CDATA[// TRUE also while a local power-on or park runs the body: no telescope command is offered then
+Suspended := bSuspended OR bLocalPowerOn OR bLocalPark OR bLocalPowerOnEnded;]]></ST>
         </Implementation>
       </Get>
     </Property>

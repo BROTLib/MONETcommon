@@ -1,0 +1,998 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="MonetLocalOperation_Tests" Id="{207ef6d4-33bb-4587-b50a-67ee32a2eed6}" SpecialFunc="None">
+    <Declaration><![CDATA[// Power-on and park with the cabinet switch on Local (FB_MonetLocalOperation, StartLocalPowerOn and StartLocalPark) on mock axes. Every test owns a rig.
+FUNCTION_BLOCK MonetLocalOperation_Tests EXTENDS TcUnit.FB_TestSuite
+VAR
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[Completes_Powered_But_Not_Online();
+Not_Confirmed_Does_Nothing();
+Pendant_Key_Aborts();
+Brake_Key_Off_Aborts();
+Stop_Aborts();
+Park_Aborts_And_Does_Not_Drive();
+Refused_Without_Conditions();
+Park_Completes_Parked_Not_Online();
+Park_Not_Confirmed_Does_Nothing();
+Park_Clears_A_Stale_Parked_Flag();
+Park_Stop_Aborts();
+Park_Pendant_Key_Aborts();
+Park_Brake_Key_Off_Aborts();
+Park_Estop_Aborts();
+Cold_Park_Parks_In_Place();
+Park_Error_Ends_In_Place();
+Power_On_And_Park_Exclude_Each_Other();
+]]></ST>
+    </Implementation>
+    <Method Name="Check" Id="{97599115-a05e-43d0-88c0-d04f79d1037b}">
+      <Declaration><![CDATA[METHOD PRIVATE Check
+VAR_INPUT
+	bOk		: BOOL;
+	sText	: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[AssertTrue(Condition := bOk, Message := sText);
+F_Note(bFailed := NOT bOk, sText := sText);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Completes_Powered_But_Not_Online" Id="{5c134588-cf69-4089-9a87-d8148017fab0}">
+      <Declaration><![CDATA[// Confirmed at the cabinet: covers open, drives on, axes homed; no move to HOME, never online, Init still required in Remote.
+METHOD PRIVATE Completes_Powered_But_Not_Online
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	bRan		: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Completes_Powered_But_Not_Online');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the request is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	IF nCycles = 3 THEN
+		Check(rig.fbLocal.Armed AND NOT rig.fbLocal.Active, 'armed, nothing runs before the confirmation');
+		Check(NOT rig.fbCovers.Opened, 'covers closed before the confirmation');
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:
+	IF rig.fbLocal.Active THEN
+		bRan := TRUE;
+		Check(rig.fbTel.Suspended, 'no telescope command is offered while it runs');
+	END_IF
+	Check(rig.fbTel.ReadyState <> 1.0, 'never online');
+	Check(rig.fbTel.PowerOnStage <> E_PowerOnStage.start_move_home, 'no move to HOME');
+	IF bRan AND NOT rig.fbLocal.Active THEN
+		Check(rig.fbTel.LocalOperationCompleted, 'completed');
+		Check(rig.fbCovers.Opened, 'covers open');
+		Check(rig.fbElev.Calibrated AND rig.fbAzim.Calibrated AND rig.fbDero.Calibrated, 'axes homed');
+		Check(rig.fbElev.bEnable AND rig.fbAzim.bEnable AND rig.fbDero.bEnable, 'drives on');
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		Check(FALSE, 'the local power-on did not finish');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:
+	IF nCycles >= 5 THEN
+		Check(rig.fbTel.Suspended, 'suspended again');
+		Check(rig.fbTel.InitRequired, 'a normal Init is still required');
+		Check(rig.fbElev.bEnable AND rig.fbBrakeHyd.BrakeOpen, 'drives on and brake open after the return to manual');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Not_Confirmed_Does_Nothing" Id="{38d9f831-6ade-4b53-b77c-d93baf0b6771}">
+      <Declaration><![CDATA[// Without the Start button nothing moves and the request expires (tConfirmTimeout, 1 s on the rig).
+METHOD PRIVATE Not_Confirmed_Does_Nothing
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Not_Confirmed_Does_Nothing');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the request is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	Check(NOT rig.fbLocal.Active AND NOT rig.fbCovers.Opened, 'nothing runs without the confirmation');
+	IF nCycles >= 5 AND NOT rig.fbLocal.Armed THEN
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 1000 THEN
+		Check(FALSE, 'the request did not expire');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+20:	// a late press does nothing
+	IF nCycles >= 5 THEN
+		Check(NOT rig.fbLocal.Active AND NOT rig.fbCovers.Opened, 'a late press starts nothing');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pendant_Key_Aborts" Id="{b80ba04e-3dbb-4e4d-a1ba-d0fa1988d74f}">
+      <Declaration><![CDATA[// The pendant wins.
+METHOD PRIVATE Pendant_Key_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pendant_Key_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the request is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	rig.SetCoverTravelScans(200);
+	rig.SetConfirmButton(TRUE);
+	nStep := 20;
+	nCycles := 0;
+20:	// the covers are opening
+	IF nCycles >= 20 THEN
+		Check(rig.fbLocal.Active, 'running');
+		rig.SetPendantKey(TRUE);
+		nStep := 30;
+		nCycles := 0;
+	END_IF
+30:
+	IF nCycles >= 400 THEN
+		Check(NOT rig.fbLocal.Active AND NOT rig.fbTel.LocalOperationActive, 'aborted');
+		Check(NOT rig.fbCovers.Opened, 'the cover run was stopped');
+		Check(NOT rig.fbElev.bEnable AND NOT rig.fbElev.Calibrated, 'no drive was enabled or homed');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Brake_Key_Off_Aborts" Id="{fbc737aa-d8f3-4a32-965f-d5a8bafc3e29}">
+      <Declaration><![CDATA[// Without the brake-clear key the brakes may not open.
+METHOD PRIVATE Brake_Key_Off_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Brake_Key_Off_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the request is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	rig.SetCoverTravelScans(200);
+	rig.SetConfirmButton(TRUE);
+	nStep := 20;
+	nCycles := 0;
+20:	// the covers are opening
+	IF nCycles >= 20 THEN
+		Check(rig.fbLocal.Active, 'running');
+		rig.SetBrakeKey(FALSE);
+		nStep := 30;
+		nCycles := 0;
+	END_IF
+30:
+	IF nCycles >= 400 THEN
+		Check(NOT rig.fbLocal.Active AND NOT rig.fbTel.LocalOperationActive, 'aborted');
+		Check(NOT rig.fbCovers.Opened, 'the cover run was stopped');
+		Check(NOT rig.fbElev.bEnable AND NOT rig.fbElev.Calibrated, 'no drive was enabled or homed');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Stop_Aborts" Id="{a05c7ed5-f1af-4ef4-9634-ef8d76147c86}">
+      <Declaration><![CDATA[// Stop() from the HMI or MQTT, sent while the body runs.
+METHOD PRIVATE Stop_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Stop_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the request is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	rig.SetCoverTravelScans(200);
+	rig.SetConfirmButton(TRUE);
+	nStep := 20;
+	nCycles := 0;
+20:	// the covers are opening
+	IF nCycles >= 20 THEN
+		Check(rig.fbLocal.Active, 'running');
+		rig.fbTel.Stop();
+		nStep := 30;
+		nCycles := 0;
+	END_IF
+30:
+	IF nCycles >= 400 THEN
+		Check(NOT rig.fbLocal.Active AND NOT rig.fbTel.LocalOperationActive, 'aborted');
+		Check(NOT rig.fbCovers.Opened, 'the cover run was stopped');
+		Check(NOT rig.fbElev.bEnable AND NOT rig.fbElev.Calibrated, 'no drive was enabled or homed');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Aborts_And_Does_Not_Drive" Id="{3b77bec2-6927-4796-a4f2-d880a1d4bf47}">
+      <Declaration><![CDATA[// A park (watchdog, cabinet over-temperature) ends the local power-on; it stays pending for the return to Remote.
+METHOD PRIVATE Park_Aborts_And_Does_Not_Drive
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Aborts_And_Does_Not_Drive');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the request is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	rig.SetCoverTravelScans(200);
+	rig.SetConfirmButton(TRUE);
+	nStep := 20;
+	nCycles := 0;
+20:	// the covers are opening
+	IF nCycles >= 20 THEN
+		Check(rig.fbLocal.Active, 'running');
+		rig.fbTel.Park();
+		nStep := 30;
+		nCycles := 0;
+	END_IF
+30:
+	IF nCycles >= 400 THEN
+		Check(NOT rig.fbLocal.Active AND NOT rig.fbTel.LocalOperationActive, 'aborted');
+		Check(NOT rig.fbCovers.Opened, 'the cover run was stopped');
+		Check(NOT rig.fbElev.bEnable AND NOT rig.fbElev.Calibrated, 'no drive was enabled or homed');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Refused_Without_Conditions" Id="{8782b261-13e4-4313-a1d5-327facade681}">
+      <Declaration><![CDATA[// Remote, no brake-clear key, pendant key: not available.
+METHOD PRIVATE Refused_Without_Conditions
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Refused_Without_Conditions');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF nCycles >= 3 THEN
+		Check(NOT rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'refused in Remote');
+		rig.SetManual(TRUE);
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	IF nCycles >= 3 THEN
+		Check(NOT rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'refused without the brake-clear key');
+		rig.SetBrakeKey(TRUE);
+		rig.SetPendantKey(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:
+	IF nCycles >= 3 THEN
+		Check(NOT rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'refused with the pendant key on');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PoweredOn" Id="{107ebe44-9340-494e-9aae-b56712c9f640}">
+      <Declaration><![CDATA[// Runs a local power-on on the rig with the brake-clear key and returns TRUE once it has finished and the Start button is released.
+METHOD PRIVATE PoweredOn : BOOL
+VAR_IN_OUT
+	rig		: FB_MonetRig;
+	nPh		: INT;
+	nTick	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[PoweredOn := FALSE;
+CASE nPh OF
+0:	// on Local with the brake-clear key, a few scans, then the request
+	IF nTick = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nTick >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the power-on is accepted on Local');
+		nPh := 10;
+		nTick := 0;
+	END_IF
+10:
+	IF nTick >= 3 THEN
+		rig.SetConfirmButton(TRUE);
+		nPh := 20;
+		nTick := 0;
+	END_IF
+20:
+	IF rig.fbLocal.Active THEN
+		nPh := 25;
+	ELSIF nTick > 1500 THEN
+		Check(FALSE, 'the power-on did not start');
+		nPh := 99;
+	END_IF
+25:
+	IF NOT rig.fbLocal.Active THEN
+		rig.SetConfirmButton(FALSE);
+		nPh := 30;
+		nTick := 0;
+	ELSIF nTick > 3000 THEN
+		Check(FALSE, 'the power-on did not finish');
+		nPh := 99;
+	END_IF
+30:
+	IF nTick >= 5 THEN
+		nPh := 40;
+	END_IF
+40:
+	PoweredOn := TRUE;
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RunAbort" Id="{f28896a7-fa4d-4db9-916d-cfaea48f828b}">
+      <Declaration><![CDATA[// A local park on a powered rig, started with the Start button; cause 1 Stop, 2 pendant key, 3 brake key off, 4 E-stop once the elevation moves.
+// The park ends without parking: no covers closed, the axes stand, suspended again.
+METHOD PRIVATE RunAbort
+VAR_IN_OUT
+	rig		: FB_MonetRig;
+	nStep	: INT;
+	nCycles	: UINT;
+	nPh		: INT;
+	fPos0	: LREAL;
+END_VAR
+VAR_INPUT
+	nCause	: INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CASE nStep OF
+0:
+	IF PoweredOn(rig, nPh, nCycles) THEN
+		Check(rig.fbElev.bEnable AND rig.fbBrakeHyd.BrakeOpen, 'powered on: drives on, brake open');
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nPh = 99 THEN
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+10:
+	IF nCycles >= 3 THEN
+		fPos0 := rig.fbElev.fActualPosition;
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:	// the park drives: take the condition away while the elevation moves
+	IF rig.fbLocal.Active AND ABS(rig.fbElev.fActualPosition - fPos0) > 0.5 THEN
+		CASE nCause OF
+		1: rig.fbTel.Stop();
+		2: rig.SetPendantKey(TRUE);
+		3: rig.SetBrakeKey(FALSE);
+		4: rig.SetEstop(TRUE);
+		END_CASE
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		Check(FALSE, 'the park did not drive');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:
+	IF NOT rig.fbLocal.Active THEN
+		nStep := 40;
+		nCycles := 0;
+	ELSIF nCycles > 3000 THEN
+		Check(FALSE, 'the aborted park did not end');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+40:
+	IF nCycles = 3 THEN
+		fPos0 := rig.fbElev.fActualPosition;
+	ELSIF nCycles >= 8 THEN
+		Check(ABS(rig.fbElev.fActualPosition - fPos0) < 0.0001, 'the axes stand');
+		Check(NOT rig.fbTel.bIsParked, 'not parked');
+		Check(NOT rig.fbCovers.bClosed, 'the covers were not closed');
+		Check(rig.fbTel.Suspended, 'suspended again');
+		Check(rig.fbTel.InitRequired, 'a normal Init is still required');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Completes_Parked_Not_Online" Id="{8a916a11-cc18-4d81-b32f-58d568c2897b}">
+      <Declaration><![CDATA[// Confirmed at the cabinet: the axes drive to the park position, are disabled, the brake closes, only then the covers, the hydraulics go off;
+// parked, suspended again, never online, Init still required.
+METHOD PRIVATE Park_Completes_Parked_Not_Online
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+	bRan		: BOOL;
+	bCloseSeen	: BOOL;
+	nClose0		: UINT;
+	nDisable0	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Completes_Parked_Not_Online');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF PoweredOn(rig, nPh, nCycles) THEN
+		Check(rig.fbElev.bEnable AND rig.fbBrakeHyd.BrakeOpen AND rig.fbCovers.Opened, 'powered on: drives on, brake open, covers open');
+		Check(ABS(rig.fbElev.fActualPosition - 60.0) > 1.0, 'not at the park position yet');
+		nClose0 := rig.fbCovers.nCloseCalls;
+		nDisable0 := rig.fbBrakeHyd.nDisableCalls;
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nPh = 99 THEN
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+10:
+	IF nCycles = 3 THEN
+		fPos0 := rig.fbElev.fActualPosition;
+		Check(rig.fbLocal.Armed AND NOT rig.fbLocal.Active AND rig.fbLocal.Kind = BROTLib.E_LocalOperation.park, 'armed, nothing runs before the confirmation');
+		Check(rig.fbTel.Suspended AND NOT rig.fbTel.bParkActive, 'the telescope still waits');
+		Check(ABS(rig.fbElev.fActualPosition - fPos0) < 0.0001 AND rig.fbCovers.Opened, 'nothing moves before the confirmation');
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:
+	IF rig.fbLocal.Active THEN
+		bRan := TRUE;
+		Check(rig.fbTel.Suspended, 'no telescope command is offered while it runs');
+		Check(rig.fbTel.ReadyState <> 1.0, 'never online');
+		IF rig.fbCovers.nCloseCalls > nClose0 AND NOT bCloseSeen THEN
+			bCloseSeen := TRUE;
+			Check(NOT rig.fbBrakeHyd.BrakeOpen AND NOT rig.fbElev.bEnable, 'the covers close only with the elevation disabled and the brake closed');
+		END_IF
+	END_IF
+	IF bRan AND NOT rig.fbLocal.Active THEN
+		Check(rig.fbTel.LocalOperationCompleted, 'completed');
+		Check(rig.fbTel.bIsParked AND NOT rig.fbTel.bParkedInPlace, 'parked at the park position, not in place');
+		Check(ABS(rig.fbElev.fActualPosition - 60.0) < 0.001, 'the elevation is at the park position (60)');
+		Check(NOT rig.fbElev.bEnable AND NOT rig.fbAzim.bEnable AND NOT rig.fbDero.bEnable, 'all three axes are disabled');
+		Check(NOT rig.fbBrakeHyd.BrakeOpen, 'the brake is closed');
+		Check(rig.fbCovers.bClosed AND bCloseSeen, 'the covers are closed');
+		Check(rig.fbBrakeHyd.nDisableCalls > nDisable0, 'the hydraulics are switched off');
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 3000 THEN
+		Check(FALSE, 'the local park did not finish');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:
+	IF nCycles >= 5 THEN
+		Check(rig.fbTel.Suspended, 'suspended again');
+		Check(rig.fbTel.InitRequired, 'a normal Init is still required');
+		Check(rig.fbTel.ReadyState <> 1.0, 'not online');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Not_Confirmed_Does_Nothing" Id="{8a0bb029-62e2-4e79-b1a4-96b91052ffe9}">
+      <Declaration><![CDATA[// Without the Start button nothing moves and the request expires (tConfirmTimeout, 1 s on the rig).
+METHOD PRIVATE Park_Not_Confirmed_Does_Nothing
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Not_Confirmed_Does_Nothing');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF PoweredOn(rig, nPh, nCycles) THEN
+		fPos0 := rig.fbElev.fActualPosition;
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nPh = 99 THEN
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+10:
+	Check(NOT rig.fbLocal.Active AND NOT rig.fbTel.bParkActive AND ABS(rig.fbElev.fActualPosition - fPos0) < 0.0001, 'nothing runs without the confirmation');
+	IF nCycles >= 5 AND NOT rig.fbLocal.Armed THEN
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 1000 THEN
+		Check(FALSE, 'the request did not expire');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+20:	// a late press does nothing
+	IF nCycles >= 5 THEN
+		Check(NOT rig.fbLocal.Active AND NOT rig.fbTel.bIsParked AND rig.fbCovers.Opened, 'a late press starts nothing');
+		Check(ABS(rig.fbElev.fActualPosition - fPos0) < 0.0001, 'the elevation did not move');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Clears_A_Stale_Parked_Flag" Id="{bd77ba98-a74e-4244-8133-487e45d2cbf2}">
+      <Declaration><![CDATA[// bIsParked is cleared only by a power-on: after covers or axes were operated by hand on Local it can still be TRUE. The local park must
+// still drive to the park position and close the covers.
+METHOD PRIVATE Park_Clears_A_Stale_Parked_Flag
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Clears_A_Stale_Parked_Flag');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF PoweredOn(rig, nPh, nCycles) THEN
+		rig.fbTel.bIsParked := TRUE;	// the stale flag
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nPh = 99 THEN
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+10:
+	IF nCycles = 3 THEN
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:
+	IF nCycles > 5 AND NOT rig.fbLocal.Active THEN
+		Check(rig.fbTel.LocalOperationCompleted AND rig.fbTel.bIsParked, 'parked');
+		Check(ABS(rig.fbElev.fActualPosition - 60.0) < 0.001, 'the elevation went to the park position although bIsParked was TRUE');
+		Check(rig.fbCovers.bClosed AND NOT rig.fbBrakeHyd.BrakeOpen, 'covers and brake closed');
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		Check(FALSE, 'the local park did not finish');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Stop_Aborts" Id="{2879e927-5c66-43e5-aa87-6f046e1c2631}">
+      <Declaration><![CDATA[// Stop() from the HMI or MQTT while the axes move: a ramp stop, the axes stand, the covers stay open, no park.
+METHOD PRIVATE Park_Stop_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Stop_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+RunAbort(rig, nStep, nCycles, nPh, fPos0, 1);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Pendant_Key_Aborts" Id="{ec8dd9a4-0cc4-4adb-b499-067cf53a7e29}">
+      <Declaration><![CDATA[// The pendant enable key while the axes move: the park is stopped.
+METHOD PRIVATE Park_Pendant_Key_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Pendant_Key_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+RunAbort(rig, nStep, nCycles, nPh, fPos0, 2);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Brake_Key_Off_Aborts" Id="{9a8a77fa-43b3-4d4a-9c9d-9feeae1dc8a7}">
+      <Declaration><![CDATA[// The brake-clear key off while the axes move: the park is stopped.
+METHOD PRIVATE Park_Brake_Key_Off_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Brake_Key_Off_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+RunAbort(rig, nStep, nCycles, nPh, fPos0, 3);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Estop_Aborts" Id="{067d340d-5431-4494-a431-b5afb0878829}">
+      <Declaration><![CDATA[// The E-stop while the axes move: the park ends, nothing resumes.
+METHOD PRIVATE Park_Estop_Aborts
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Estop_Aborts');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+RunAbort(rig, nStep, nCycles, nPh, fPos0, 4);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cold_Park_Parks_In_Place" Id="{3c5c1a22-97a5-4081-ba4a-b796bfa8626e}">
+      <Declaration><![CDATA[// Everything cold (covers closed, drives off, axes not calibrated): the park is a park in place. No axis moves, covers and brake closed,
+// hydraulics off, parked, never online.
+METHOD PRIVATE Cold_Park_Parks_In_Place
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+	nDisable0	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cold_Park_Parks_In_Place');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+		fPos0 := rig.fbElev.fActualPosition;
+		nDisable0 := rig.fbBrakeHyd.nDisableCalls;
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	IF nCycles = 3 THEN
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:
+	IF nCycles > 5 AND NOT rig.fbLocal.Active THEN
+		Check(rig.fbTel.LocalOperationCompleted AND rig.fbTel.bIsParked AND rig.fbTel.bParkedInPlace, 'parked in place');
+		Check(ABS(rig.fbElev.fActualPosition - fPos0) < 0.0001, 'no axis moved');
+		Check(rig.fbCovers.bClosed AND NOT rig.fbBrakeHyd.BrakeOpen AND NOT rig.fbElev.bEnable, 'covers closed, brake closed, drives off');
+		Check(rig.fbBrakeHyd.nDisableCalls > nDisable0, 'the hydraulics are switched off');
+		Check(rig.fbTel.ReadyState <> 1.0 AND rig.fbTel.Suspended, 'not online, suspended again');
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		Check(FALSE, 'the local park did not finish');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Error_Ends_In_Place" Id="{a79a1151-ea91-4449-b289-054a26f97ee9}">
+      <Declaration><![CDATA[// An axis error while the park drives: the park does not just stop. Its emergency park finishes in place (brake closed, axes disabled,
+// covers closed) and the local park ends parked in place.
+METHOD PRIVATE Park_Error_Ends_In_Place
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Error_Ends_In_Place');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF PoweredOn(rig, nPh, nCycles) THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nPh = 99 THEN
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+10:
+	IF nCycles = 3 THEN
+		fPos0 := rig.fbElev.fActualPosition;
+		rig.SetConfirmButton(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:
+	IF rig.fbLocal.Active AND ABS(rig.fbElev.fActualPosition - fPos0) > 0.5 THEN
+		rig.InjectAzimuthError(16#4550);
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		Check(FALSE, 'the park did not drive');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:
+	IF nCycles > 5 AND NOT rig.fbLocal.Active THEN
+		Check(rig.fbTel.bIsParked AND rig.fbTel.bParkedInPlace, 'the error park finished in place');
+		Check(NOT rig.fbElev.bEnable AND NOT rig.fbAzim.bEnable AND NOT rig.fbDero.bEnable AND NOT rig.fbBrakeHyd.BrakeOpen, 'axes disabled, brake closed');
+		Check(rig.fbCovers.bClosed, 'the covers are closed');
+		Check(rig.fbTel.Suspended, 'suspended again');
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		Check(FALSE, 'the local park did not end');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Power_On_And_Park_Exclude_Each_Other" Id="{5988a72e-0b86-4954-a9db-1f6eccbe94d4}">
+      <Declaration><![CDATA[// One local operation at a time: while one is armed or running the other is refused, and Kind tells which one it is.
+METHOD PRIVATE Power_On_And_Park_Exclude_Each_Other
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	nPh			: INT;
+	fPos0		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Power_On_And_Park_Exclude_Each_Other');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	IF nCycles = 1 THEN
+		rig.SetManual(TRUE);
+		rig.SetBrakeKey(TRUE);
+	ELSIF nCycles >= 5 THEN
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'the power-on is accepted on Local');
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	IF nCycles >= 2 THEN
+		Check(NOT rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'no park while a power-on is armed');
+		Check(rig.fbLocal.Kind = BROTLib.E_LocalOperation.power_on, 'the armed operation is the power-on');
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:	// the request expires without the Start button
+	IF NOT rig.fbLocal.Armed THEN
+		Check(rig.fbLocal.Kind = BROTLib.E_LocalOperation.none, 'nothing armed after it expired');
+		Check(rig.fbLocal.Request(BROTLib.E_LocalOperation.park), 'the park is accepted once the power-on expired');
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 1000 THEN
+		Check(FALSE, 'the request did not expire');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:
+	IF nCycles >= 2 THEN
+		Check(NOT rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'no power-on while a park is armed');
+		Check(rig.fbLocal.Kind = BROTLib.E_LocalOperation.park, 'the armed operation is the park');
+		rig.SetConfirmButton(TRUE);
+		nStep := 40;
+		nCycles := 0;
+	END_IF
+40:
+	IF rig.fbLocal.Active THEN
+		Check(NOT rig.fbLocal.Request(BROTLib.E_LocalOperation.power_on), 'no power-on while a park runs');
+		Check(rig.fbLocal.Kind = BROTLib.E_LocalOperation.park, 'the running operation is the park');
+		nStep := 50;
+		nCycles := 0;
+	ELSIF nCycles > 200 THEN
+		Check(FALSE, 'the park did not start');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+50:
+	IF NOT rig.fbLocal.Active THEN
+		Check(rig.fbLocal.Kind = BROTLib.E_LocalOperation.none, 'nothing runs after it ended');
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		Check(FALSE, 'the park did not end');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

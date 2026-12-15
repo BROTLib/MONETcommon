@@ -385,10 +385,10 @@ attempt clears `bPowerFailure`; it does not wait for that startup to complete.
 A transient operational interlock gates online without erasing completed startup.
 Explicit suspension still aborts readiness and is not changed by the interlock correction.
 
-### Power-on on Local
+### Power-on and park on Local
 
-`FB_MonetLocalPowerOn` (`BROTLib.I_LocalPowerOn`, requested from the HMI) powers the telescope on with the cabinet switch
-on Local. A request only arms it; the cabinet Start button within 30 s starts it. Conditions, all the time: switch on
+`FB_MonetLocalOperation` (`BROTLib.I_LocalOperation`, requested from the HMI) powers the telescope on, or parks it, with the cabinet
+switch on Local, one operation at a time. A request only arms it; the cabinet Start button within 30 s starts it. Conditions, all the time: switch on
 Local, brake-clear key on, pendant enable key off, no E-stop, safety error or power failure, no pending park. Stop (HMI,
 MQTT), the cabinet Stop button or a lost condition abort it. Differences to a power-on in Remote:
 
@@ -396,6 +396,12 @@ MQTT), the cabinet Stop button or a lost condition abort it. Differences to a po
 - no automatic park (error, timeout, idle) and no horizon guard: an error stops;
 - the telescope does not become online and `InitRequired` stays: `power=1` is still needed back in Remote.
 
+The park runs the normal park stages (`StartLocalPark`): `bIsParked` is cleared first (only a power-on clears it, so after hand operation on
+Local it can be stale). Calibrated, enabled axes with the brake open drive to the park position; otherwise it parks in place. Then the
+axes are disabled, the brake closes, only then the covers close, then the hydraulics go off. The brake key must stay on: key off, pendant
+key, E-stop, Stop and the cabinet Stop button stop it with a ramp (`Stop()`) and it ends where it is. An axis error finishes it with the
+emergency park in place. It ends parked, suspended again, not online and `InitRequired` stays. A park does not make the axes uncalibrated
+and does not restart the drives.
 MAIN calls it before the telescope and runs the telescope body while `bRunAutomatic`; `eTelescopeMode` stays manual.
 
 ### Manual to automatic ([#72](https://github.com/BROTLib/MONETcommon/issues/72))
