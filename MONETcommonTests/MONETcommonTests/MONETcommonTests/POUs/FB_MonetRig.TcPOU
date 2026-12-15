@@ -21,8 +21,17 @@ VAR
 	fbPointing		: FB_PointingModelForward(AOFF := 0.0, BNP := 0.0, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);	// zero coefficients
 	fbPointingInv	: FB_PointingModelInversion(fbPointing := fbPointing);
 	fbTel			: FB_MonetTelescopeControl(comm := fbComm);
+	fbLocal			: FB_MonetLocalOperation;	// MAIN calls it before the telescope; idle unless a test requests it
+	bPendantIn		: BOOL;
+	bBrakeKeyIn		: BOOL;
+	bConfirmIn		: BOOL;
+	bCancelIn		: BOOL;
 	fbWatchdog		: FB_MonetMqttWatchdog(comm := fbComm);	// for MonetSafeState_Tests (a method VAR_INST cannot refer to a sibling in its init list)
 	nScans			: UDINT;
+	stAzIn			: HalfBROT.ST_AxisIn;	// drive inputs of the axis mocks (SetDriveState)
+	stElIn			: HalfBROT.ST_AxisIn;
+	stDerIn			: HalfBROT.ST_AxisIn;
+	bMonitorDrives	: BOOL;
 	bManual			: BOOL;	// MAIN calls SuspendAutomatic instead of the body while the cabinet selector is on manual
 	nTimeDivisor	: UDINT := 1;	// the time seam of the telescope under test (SetTimeDivisor)
 	bEstopIn		: BOOL;	// SafetyHandling.estop
@@ -130,11 +139,42 @@ fbTel.nTimeDivisor := nValue;	// also in manual, where the body (and its input l
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="SetDriveMonitor" Id="{2540a68c-0681-45a2-a5d1-53d7feea74b7}">
+      <Declaration><![CDATA[// bMonitorDriveState of the three axis mocks (default FALSE)
+METHOD SetDriveMonitor
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bMonitorDrives := bValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetDriveState" Id="{e11bc69d-2abb-4d4f-bfa0-b6951d4bb35b}">
+      <Declaration><![CDATA[// InfoData^State of the three drives (8 = OP)
+METHOD SetDriveState
+VAR_INPUT
+	nAzimuth	: UINT;
+	nElevation	: UINT;
+	nDerotator	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stAzIn.nEcState := nAzimuth;
+stElIn.nEcState := nElevation;
+stDerIn.nEcState := nDerotator;
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="Scan" Id="{121ba66a-36ff-4009-9705-7efd4e908f1b}">
       <Declaration><![CDATA[METHOD Scan
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bManual THEN
+        <ST><![CDATA[fbLocal(fbTelescope := fbTel, bLocal := bManual, bPendantActive := bPendantIn, bBrakeKey := bBrakeKeyIn,
+	bEstop := bEstopIn, bSafetyError := bSafetyIn, bMainReady := bMainReadyIn, bConfirmButton := bConfirmIn, bCancelButton := bCancelIn,
+	tConfirmTimeout := T#1S, comm := fbComm);
+IF bManual AND NOT fbLocal.bRunAutomatic THEN
 	fbTel.SuspendAutomatic(bEstopIn := bEstopIn, bSafetyErrorIn := bSafetyIn, bMainReadyIn := bMainReadyIn);
 ELSE
 	fbTel(
@@ -156,9 +196,9 @@ ELSE
 		nTimeDivisor := nTimeDivisor);
 END_IF
 fbCovers(stOut := stCoverOut);	// after the telescope, as MAIN calls CoverControl(); only the travel model (SetCoverTravelScans) runs in it
-fbElev(fbCovers := fbCovers, fbBrake := fbBrakeHyd);
-fbAzim(bBrakeOpen := fbBrakeHyd.BrakeOpen, bMockBrakeGate := TRUE);	// #277: the azimuth enable needs the shared brake, as in HalfBROT
-fbDero();
+fbElev(stIn := stElIn, bMonitorDriveState := bMonitorDrives, fbCovers := fbCovers, fbBrake := fbBrakeHyd);
+fbAzim(stIn := stAzIn, bMonitorDriveState := bMonitorDrives, bBrakeOpen := fbBrakeHyd.BrakeOpen, bMockBrakeGate := TRUE);	// #277: the azimuth enable needs the shared brake, as in HalfBROT
+fbDero(stIn := stDerIn, bMonitorDriveState := bMonitorDrives);
 fbFocus(stOut := stFocusOut);
 fbBrakeHyd();	// last: a close of this scan wins over the elevation's opening request (#272)
 nScans := nScans + 1;
@@ -233,6 +273,54 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[fElevationMoveVelocityIn := fValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetPendantKey" Id="{c95b2e35-646d-4f14-a39e-9d6d6e040736}">
+      <Declaration><![CDATA[// the pendant enable key, for the local power-on
+METHOD SetPendantKey
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bPendantIn := bValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetBrakeKey" Id="{f022e5d7-5667-4f29-987d-d061b119744a}">
+      <Declaration><![CDATA[// the brake-clear key, for the local power-on
+METHOD SetBrakeKey
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bBrakeKeyIn := bValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetConfirmButton" Id="{d27c2c63-26b5-49cb-a0fd-851b09cd5cee}">
+      <Declaration><![CDATA[// the cabinet Start button, for the local power-on
+METHOD SetConfirmButton
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bConfirmIn := bValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetCancelButton" Id="{ce1cfdf3-dbc6-4826-8aef-6fe181d1abbb}">
+      <Declaration><![CDATA[// the cabinet Stop button, for the local power-on
+METHOD SetCancelButton
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bCancelIn := bValue;
 ]]></ST>
       </Implementation>
     </Method>

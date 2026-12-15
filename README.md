@@ -48,7 +48,7 @@ were orphaned forks of HalfBROT's actively-maintained versions.
 | `FB_MonetTelescopeControl` | Full Alt-Az telescope lifecycle — extends `FB_AltAzTelescopeControl` (BROTLib) |
 | `FB_MonetSafetyHandling` | TwinSAFE startup/safety handling — E-stop, STO reset for all three axes |
 | `FB_MonetPendantControl` | Manual hand pendant (BCD selector + buttons) |
-| `FB_MonetCabinetControl` | Cabinet physical I/O — buttons, switches, lamps, temperature |
+| `FB_MonetCabinetControl` | Cabinet physical I/O — buttons, switches, lamps, temperature; brake release with the brake-clear key only with the covers open ([below](#brake-release-at-the-cabinet-302)) |
 | `FB_MonetPowerMonitoring` | Three-phase power-quality monitoring |
 | `FB_MonetPendantControl` covers | Selection 1-3 with the key on: hold-to-run open/close of all covers via `HalfBROT.FB_CoverControl` (one copy since 0.10.0, needs HalfBROT with `Stop()`) |
 | `FB_MonetMqttWatchdog` | Parks the telescope and closes the roof after 30 s without an MQTT broker connection (armed after the first connect) |
@@ -85,6 +85,9 @@ emergency park by itself (brake closed, covers closed, hydraulics off,
 `bIsParked`); not during an E-stop (the E-stop holds its own park until the release, below), not when already parked, and not for
 command-level (software) errors other than the state-machine timeouts (below). `power=1` is refused until the park is
 finished, `stop=1` cancels it; recover with `reset=1`, then `power=1`.
+`power=1` is also refused while a drive is not in EtherCAT OP (`azimuth drive
+not in EtherCAT OP (state 0x0012)`), before the covers open; this needs the
+drive's InfoData state linked and `bMonitorDriveState` on the HalfBROT axis.
 `bIsParked` drops with the cover command of a power-on, so a park during a
 power-on closes the covers again. Exception: an azimuth/elevation error in the
 first power-on after a PLC restart (the Wake&Shake fault) does not park; the
@@ -332,6 +335,26 @@ MONETN / MONETS application projects.
 
 **CI.** `.github/workflows/tcbuild.yml` builds `MONETcommon.sln` with [`tctool`](https://github.com/BROTLib/TcTool) on every push (self-hosted runner, never on pull requests) and runs the TcUnit tests of `MONETcommonTests` on the user-mode runtime (see `MONETcommonTests/README.md`). A green run means the project compiles and the tests passed, or that they were skipped with a warning because the TwinCAT license or runtime is missing; `tctool` exit code 1 (built with warnings) counts as success.
 
+## Brake release at the cabinet ([#302](https://github.com/BROTLib/MONETcommon/issues/302))
+
+MONET/N is not balanced with the mirror covers closed, so in local mode the brake-clear key releases the Az/El brake
+only while all covers are open (`bCoversOpen`, `MAIN`: `CoverControl.Opened`). The brake closes again when they leave
+open, and a key that is already on releases nothing when they reach open: turn it off and on. Both telescopes use the
+same rule. The brake is shared, so the azimuth cannot be moved with closed covers either.
+
+**Maintenance override** (a cover that does not reach its open switch, work with closed covers): hold the cabinet
+**Reset** button for 3 s (`tBrakeOverrideHold`) and turn the brake-clear key on while still holding it. It lasts until the
+key is turned off or local mode is left, and is logged as a warning. Balance is the operator's responsibility then.
+
+`MAIN` wiring, in the local branch:
+
+```
+brakeClearing := CabinetControl.bBrakeClearing;
+HydraulicsControl.ManualBrake(CabinetControl.bBrakeRelease);
+```
+
+`AreBrakesCleared()` stays the raw key and does not know about the covers.
+
 ## Startup readiness (READY_STATE)
 
 Startup preparation reports 0.7, calibration and automatic startup positioning
@@ -361,6 +384,25 @@ power-on failure remains visible through reset until the next clean power-on
 attempt clears `bPowerFailure`; it does not wait for that startup to complete.
 A transient operational interlock gates online without erasing completed startup.
 Explicit suspension still aborts readiness and is not changed by the interlock correction.
+
+### Power-on and park on Local
+
+`FB_MonetLocalOperation` (`BROTLib.I_LocalOperation`, requested from the HMI) powers the telescope on, or parks it, with the cabinet
+switch on Local, one operation at a time. A request only arms it; the cabinet Start button within 30 s starts it. Conditions, all the time: switch on
+Local, brake-clear key on, pendant enable key off, no E-stop, safety error or power failure, no pending park. Stop (HMI,
+MQTT), the cabinet Stop button or a lost condition abort it. Differences to a power-on in Remote:
+
+- no move to HOME: calibrated axes stay where they are, the others are homed (the covers open as always);
+- no automatic park (error, timeout, idle) and no horizon guard: an error stops;
+- the telescope does not become online and `InitRequired` stays: `power=1` is still needed back in Remote.
+
+The park runs the normal park stages (`StartLocalPark`): `bIsParked` is cleared first (only a power-on clears it, so after hand operation on
+Local it can be stale). Calibrated, enabled axes with the brake open drive to the park position; otherwise it parks in place. Then the
+axes are disabled, the brake closes, only then the covers close, then the hydraulics go off. The brake key must stay on: key off, pendant
+key, E-stop, Stop and the cabinet Stop button stop it with a ramp (`Stop()`) and it ends where it is. An axis error finishes it with the
+emergency park in place. It ends parked, suspended again, not online and `InitRequired` stays. A park does not make the axes uncalibrated
+and does not restart the drives.
+MAIN calls it before the telescope and runs the telescope body while `bRunAutomatic`; `eTelescopeMode` stays manual.
 
 ### Manual to automatic ([#72](https://github.com/BROTLib/MONETcommon/issues/72))
 

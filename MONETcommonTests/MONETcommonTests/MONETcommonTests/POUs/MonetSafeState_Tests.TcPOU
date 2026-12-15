@@ -10,6 +10,7 @@
 // GVL_Diag.sFailures (printed by Run-Tests.ps1).
 FUNCTION_BLOCK MonetSafeState_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
+	nCur	: INT := 1;	// the test whose turn it is: the tests run one after another with a dynamic rig (see MonetErrorPark_Tests)
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -43,7 +44,8 @@ No_Roof_Request_On_Focus_Error();
 // hydraulics off, bIsParked and bParkedInPlace; READY_STATE -1.0 and bCloseRoofRequest while the error stays.
 METHOD PRIVATE Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nTracking	: UINT;
@@ -61,6 +63,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 1 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -160,6 +180,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -169,7 +194,8 @@ END_CASE
 // no MC_Stop is sent, and the emergency park parks in place (covers closed, hydraulics off, bIsParked, bParkedInPlace).
 METHOD PRIVATE Hydraulics_Pressure_Loss_While_Tracking_Parks_In_Place_Without_Ramp
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nTracking	: UINT;
@@ -181,6 +207,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Hydraulics_Pressure_Loss_While_Tracking_Parks_In_Place_Without_Ramp');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 2 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Hydraulics_Pressure_Loss_While_Tracking_Parks_In_Place_Without_Ramp: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Hydraulics_Pressure_Loss_While_Tracking_Parks_In_Place_Without_Ramp: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -261,6 +305,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -272,7 +321,8 @@ END_CASE
 // close request (D9). Reset path: the cover reset (HalfBROT Reset(), MAIN reset button), then power=1 goes online.
 METHOD PRIVATE Cover_Error_At_PowerOn_Fails_And_Stays_Parked
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -280,6 +330,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Cover_Error_At_PowerOn_Fails_And_Stays_Parked');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 3 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Cover_Error_At_PowerOn_Fails_And_Stays_Parked: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Cover_Error_At_PowerOn_Fails_And_Stays_Parked: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -346,6 +414,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -357,7 +430,8 @@ END_CASE
 // -1.0), no roof close request (D9).
 METHOD PRIVATE Cover_Error_During_Park_Ends_The_Park_Without_Closed
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -367,6 +441,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Cover_Error_During_Park_Ends_The_Park_Without_Closed');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 4 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Cover_Error_During_Park_Ends_The_Park_Without_Closed: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Cover_Error_During_Park_Ends_The_Park_Without_Closed: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -440,6 +532,11 @@ CASE nStep OF
 	bSawError := bSawError OR rig.fbTel.bError;	// after the check: 16#21 is raised in the scan that sets bIsParked
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -450,7 +547,8 @@ END_CASE
 // 16#21, no roof close request (D9).
 METHOD PRIVATE Cover_Error_While_Tracking_Drives_To_Park
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nTracking	: UINT;
@@ -460,6 +558,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Cover_Error_While_Tracking_Drives_To_Park');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 5 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Cover_Error_While_Tracking_Drives_To_Park: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Cover_Error_While_Tracking_Drives_To_Park: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -540,6 +656,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -553,7 +674,8 @@ END_CASE
 // disabled (STO is not modelled), so the test ends the mock move (SetMoveScans) before the release.
 METHOD PRIVATE Estop_During_Slew_Locks_Then_Parks_In_Place_After_The_Release
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -565,6 +687,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Estop_During_Slew_Locks_Then_Parks_In_Place_After_The_Release');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 6 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Estop_During_Slew_Locks_Then_Parks_In_Place_After_The_Release: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Estop_During_Slew_Locks_Then_Parks_In_Place_After_The_Release: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -702,6 +842,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -712,7 +857,8 @@ END_CASE
 // commanded while it is there (it is not bError); the roof close is requested. When it is gone the held park runs in place.
 METHOD PRIVATE Safety_Error_While_Tracking_Locks_Then_Parks_In_Place_When_It_Clears
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nTracking	: UINT;
@@ -725,6 +871,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Safety_Error_While_Tracking_Locks_Then_Parks_In_Place_When_It_Clears');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 7 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Safety_Error_While_Tracking_Locks_Then_Parks_In_Place_When_It_Clears: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Safety_Error_While_Tracking_Locks_Then_Parks_In_Place_When_It_Clears: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -825,6 +989,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -838,7 +1007,8 @@ END_CASE
 // What the drives do on a real phase loss is not modelled.
 METHOD PRIVATE Power_Failure_During_Goto_Ramps_Then_Parks_In_Place
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -855,6 +1025,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Power_Failure_During_Goto_Ramps_Then_Parks_In_Place');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 8 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Power_Failure_During_Goto_Ramps_Then_Parks_In_Place: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Power_Failure_During_Goto_Ramps_Then_Parks_In_Place: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -965,6 +1153,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -975,7 +1168,8 @@ END_CASE
 // off, bIsParked, bParkedInPlace). Checks that the ramp of the power failure also asks whether the drives can still ramp.
 METHOD PRIVATE Power_Failure_With_Pressure_Loss_Parks_In_Place_Without_Ramp
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	nTracking	: UINT;
@@ -987,6 +1181,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Power_Failure_With_Pressure_Loss_Parks_In_Place_Without_Ramp');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 9 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Power_Failure_With_Pressure_Loss_Parks_In_Place_Without_Ramp: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Power_Failure_With_Pressure_Loss_Parks_In_Place_Without_Ramp: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1062,6 +1274,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1074,7 +1291,8 @@ END_CASE
 // (READY_STATE -1.0) and there is no roof close request (D9: recoverable).
 METHOD PRIVATE Goto_Times_Out_Ramps_Then_Drives_To_Park
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1092,6 +1310,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Goto_Times_Out_Ramps_Then_Drives_To_Park');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 10 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Goto_Times_Out_Ramps_Then_Drives_To_Park: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Goto_Times_Out_Ramps_Then_Drives_To_Park: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1196,6 +1432,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1206,7 +1447,8 @@ END_CASE
 // brake and covers closed, hydraulics off, bIsParked, not bParkedInPlace; the error stays, no roof close request (D9).
 METHOD PRIVATE Home_Times_Out_Ramps_Then_Drives_To_Park
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1219,6 +1461,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Home_Times_Out_Ramps_Then_Drives_To_Park');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 11 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Home_Times_Out_Ramps_Then_Drives_To_Park: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Home_Times_Out_Ramps_Then_Drives_To_Park: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1308,6 +1568,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1319,7 +1584,8 @@ END_CASE
 // Only reachable before the first clock sync: FB_AstroClockSync latches bValid. The input is written directly (an ADS write).
 METHOD PRIVATE Clock_Invalid_Slew_Input_Is_Rejected
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1328,6 +1594,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Clock_Invalid_Slew_Input_Is_Rejected');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 12 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Clock_Invalid_Slew_Input_Is_Rejected: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Clock_Invalid_Slew_Input_Is_Rejected: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1364,6 +1648,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1373,7 +1662,8 @@ END_CASE
 // real FB_MonetTelescopeControl of a rig whose body is not scanned here, so bPark stays as Park() set it; the roof is FB_RoofMock.
 METHOD PRIVATE Watchdog_Parks_And_Closes_The_Roof_In_One_Scan
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	fbRoof		: FB_RoofMock;
 	bConnected	: BOOL;
 	nStep		: INT;
@@ -1384,6 +1674,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Watchdog_Parks_And_Closes_The_Roof_In_One_Scan');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 13 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Watchdog_Parks_And_Closes_The_Roof_In_One_Scan: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Watchdog_Parks_And_Closes_The_Roof_In_One_Scan: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1441,6 +1749,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1451,7 +1764,8 @@ END_CASE
 // No clock and no power-on needed.
 METHOD PRIVATE Invalid_Motion_Config_Is_Software_Error_32
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	stCfg		: BROTLib.ST_MotionConfig;
 	stValid		: BROTLib.ST_MotionConfig;	// the defaults
 	nStep		: INT;
@@ -1461,6 +1775,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Invalid_Motion_Config_Is_Software_Error_32');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 14 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Invalid_Motion_Config_Is_Software_Error_32: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Invalid_Motion_Config_Is_Software_Error_32: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1507,6 +1839,11 @@ CASE nStep OF
 	END_IF
 END_CASE
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1517,7 +1854,8 @@ END_CASE
 // No clock, no power-on (the telescope is parked at the start, so no emergency park).
 METHOD PRIVATE Roof_Request_On_Axis_Errors
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1525,6 +1863,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Roof_Request_On_Axis_Errors');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 15 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_On_Axis_Errors: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Roof_Request_On_Axis_Errors: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1573,6 +1929,11 @@ IF nCycles >= 3 THEN
 	END_CASE
 END_IF
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1582,7 +1943,8 @@ END_IF
 // there keeps the request; after the hydraulics reset it stays latched until the next telescope reset.
 METHOD PRIVATE Roof_Request_On_Hydraulics_Error
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1590,6 +1952,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Roof_Request_On_Hydraulics_Error');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 16 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_On_Hydraulics_Error: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Roof_Request_On_Hydraulics_Error: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1628,6 +2008,11 @@ IF nCycles >= 3 THEN
 	END_CASE
 END_IF
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1637,7 +2022,8 @@ END_IF
 // clears it.
 METHOD PRIVATE Roof_Request_On_Estop
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1645,6 +2031,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Roof_Request_On_Estop');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 17 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_On_Estop: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Roof_Request_On_Estop: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1686,6 +2090,11 @@ IF nCycles >= 3 THEN
 	END_CASE
 END_IF
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1694,7 +2103,8 @@ END_IF
 // as for the E-stop.
 METHOD PRIVATE Roof_Request_On_Safety_Error
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1702,6 +2112,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Roof_Request_On_Safety_Error');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 18 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_On_Safety_Error: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Roof_Request_On_Safety_Error: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1740,6 +2168,11 @@ IF nCycles >= 3 THEN
 	END_CASE
 END_IF
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1748,7 +2181,8 @@ END_IF
 // gone again still requests the close; latched and reset as for the E-stop. Not M's bPowerFailure (a power-on failure).
 METHOD PRIVATE Roof_Request_On_Power_Failure
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1756,6 +2190,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Roof_Request_On_Power_Failure');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 19 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_On_Power_Failure: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'Roof_Request_On_Power_Failure: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1794,6 +2246,11 @@ IF nCycles >= 3 THEN
 	END_CASE
 END_IF
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -1803,7 +2260,8 @@ END_IF
 // Invalid_Motion_Config_Is_Software_Error_32 (16#32).
 METHOD PRIVATE No_Roof_Request_On_Focus_Error
 VAR_INST
-	rig			: FB_MonetRig;
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
 	nStep		: INT;
 	nCycles		: UINT;
 	sTest		: STRING(80);
@@ -1811,6 +2269,24 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('No_Roof_Request_On_Focus_Error');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 20 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'No_Roof_Request_On_Focus_Error: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
 sTest := 'No_Roof_Request_On_Focus_Error: ';
 IF nStep >= 90 THEN
 	RETURN;
@@ -1834,6 +2310,11 @@ IF nCycles >= 3 THEN
 	END_CASE
 END_IF
 
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>

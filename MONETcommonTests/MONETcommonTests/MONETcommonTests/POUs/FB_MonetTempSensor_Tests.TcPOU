@@ -8,6 +8,8 @@
 // Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge: the error lamp for the E-stop and the pending safety acknowledge (MONETN#84).
 // Safety_Items_Decode_The_Info_Blocks: FB_MonetSafetyHandling as BROTLib.I_SafetyDiagnostics (X4), driven through FB_MonetSafetyProbe.
 // Safety_Sequence_Runs_Again_After_A_Plc_Stop: the start-up sequence after a plain PLC Stop/Start (#300), same probe.
+// BrakeKey_*: the brake release with the cabinet brake-clear key (#302), only with the covers open except with the
+// maintenance override. Here because no further suite loads on the runtime.
 FUNCTION_BLOCK FB_MonetTempSensor_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
 	nullComm	: FB_NullComm;
@@ -29,6 +31,14 @@ Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs();
 Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge();
 Safety_Items_Decode_The_Info_Blocks();
 Safety_Sequence_Runs_Again_After_A_Plc_Stop();
+BrakeKey_Covers_Open_Releases();
+BrakeKey_Covers_Closed_Refuses();
+BrakeKey_Opening_Covers_Does_Not_Release();
+BrakeKey_Covers_Leaving_Open_Closes();
+BrakeKey_Override_Releases();
+BrakeKey_Override_Needs_Hold();
+BrakeKey_Override_Needs_Key_Edge();
+BrakeKey_Override_Only_In_Local();
 ]]></ST>
     </Implementation>
     <Method Name="Mid_Scale_Is_Valid" Id="{a4d17c3e-8b25-4f60-91ce-5e2b7a0d3c18}">
@@ -291,6 +301,221 @@ AssertTrue(Condition := stItems.aItem[3].nChannels = 16#05, Message := 'EL1904 c
 AssertTrue(Condition := stItems.aItem[3].nMapDiag = 16#05, Message := 'raw EL1904 diagnosis');
 AssertFalse(Condition := stItems.aItem[4].bOk, Message := 'EL2904 not in State Data');
 AssertEquals_STRING(Expected := 'State Parameter', Actual := stItems.aItem[4].sState, Message := 'EL2904 state text');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Covers_Open_Releases" Id="{13b20681-6b78-53f2-81a2-b4467bdd7706}">
+      <Declaration><![CDATA[// Covers open: turning the key on clears and requests the release.
+METHOD PRIVATE BrakeKey_Covers_Open_Releases
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Covers_Open_Releases');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key off: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key off: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key off: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'key turned on: bBrakeClearing');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeRelease, Message := 'key turned on: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key turned on: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key off again: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key off again: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key off again: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Covers_Closed_Refuses" Id="{ec0e7cde-f784-5289-b2ee-3da7995c666d}">
+      <Declaration><![CDATA[// Covers not open: the key releases nothing.
+METHOD PRIVATE BrakeKey_Covers_Closed_Refuses
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Covers_Closed_Refuses');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key off: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key off: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key off: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key turned on: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key turned on: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key turned on: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Opening_Covers_Does_Not_Release" Id="{3f9405e7-5684-5272-9328-9c14e311cab1}">
+      <Declaration><![CDATA[// A key that is already on releases nothing when the covers reach open, only a new turn does.
+METHOD PRIVATE BrakeKey_Opening_Covers_Does_Not_Release
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Opening_Covers_Does_Not_Release');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key on, covers not open: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key on, covers not open: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key on, covers not open: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'covers open, key still on: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'covers open, key still on: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'covers open, key still on: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key off: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key off: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key off: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'key turned on again: bBrakeClearing');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeRelease, Message := 'key turned on again: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key turned on again: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Covers_Leaving_Open_Closes" Id="{bba66f2a-a5cf-5cf0-9980-f40bfd87c110}">
+      <Declaration><![CDATA[// Released brake, covers leave open: cleared away, and no release when they are open again.
+METHOD PRIVATE BrakeKey_Covers_Leaving_Open_Closes
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Covers_Leaving_Open_Closes');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key off: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key off: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key off: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'released: bBrakeClearing');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeRelease, Message := 'released: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'released: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'covers not open: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'covers not open: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'covers not open: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := TRUE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'covers open again: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'covers open again: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'covers open again: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Override_Releases" Id="{567d2290-8ac8-589a-94f4-ba95b4c831ab}">
+      <Declaration><![CDATA[// Maintenance: Reset held while the key is turned on releases with the covers not open, until the key goes off.
+METHOD PRIVATE BrakeKey_Override_Releases
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Override_Releases');
+fbCab.tBrakeOverrideHold := T#0S;
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'Reset held: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'Reset held: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'Reset held: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'key turned on: bBrakeClearing');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeRelease, Message := 'key turned on: bBrakeRelease');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeOverride, Message := 'key turned on: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'Reset let go: bBrakeClearing');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeRelease, Message := 'Reset let go: bBrakeRelease');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeOverride, Message := 'Reset let go: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key off: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key off: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key off: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key on without Reset: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key on without Reset: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key on without Reset: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Override_Needs_Hold" Id="{be4e0017-fbf9-58bd-bddc-4f0db977eb9f}">
+      <Declaration><![CDATA[// Reset not held for tBrakeOverrideHold (default 3 s) arms nothing.
+METHOD PRIVATE BrakeKey_Override_Needs_Hold
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Override_Needs_Hold');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'Reset just pressed: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'Reset just pressed: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'Reset just pressed: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key turned on: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key turned on: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key turned on: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Override_Needs_Key_Edge" Id="{ea5e10ae-82ee-5fac-aa6a-f2881641cf43}">
+      <Declaration><![CDATA[// Reset pressed after the key is on arms nothing.
+METHOD PRIVATE BrakeKey_Override_Needs_Key_Edge
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Override_Needs_Key_Edge');
+fbCab.tBrakeOverrideHold := T#0S;
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'key on: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'key on: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'key on: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'Reset pressed later: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'Reset pressed later: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'Reset pressed later: bBrakeOverride');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BrakeKey_Override_Only_In_Local" Id="{e82dc3db-ecf1-5b81-a054-1d0b2ec6ceb9}">
+      <Declaration><![CDATA[// No override outside local mode, and leaving local mode ends it.
+METHOD PRIVATE BrakeKey_Override_Only_In_Local
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := nullComm);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('BrakeKey_Override_Only_In_Local');
+fbCab.tBrakeOverrideHold := T#0S;
+fbCab(bKeyLocalIn := FALSE, bKeyClearIn := FALSE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'remote, Reset held: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'remote, Reset held: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'remote, Reset held: bBrakeOverride');
+fbCab(bKeyLocalIn := FALSE, bKeyClearIn := TRUE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'remote, key turned on: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'remote, key turned on: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'remote, key turned on: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := FALSE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'local, key off: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'local, key off: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'local, key off: bBrakeOverride');
+fbCab(bKeyLocalIn := TRUE, bKeyClearIn := TRUE, bResetIn := TRUE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeClearing, Message := 'local, key turned on: bBrakeClearing');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeRelease, Message := 'local, key turned on: bBrakeRelease');
+AssertEquals_BOOL(Expected := TRUE, Actual := fbCab.bBrakeOverride, Message := 'local, key turned on: bBrakeOverride');
+fbCab(bKeyLocalIn := FALSE, bKeyClearIn := TRUE, bResetIn := FALSE, bCoversOpen := FALSE);
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeClearing, Message := 'back to remote: bBrakeClearing');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := 'back to remote: bBrakeRelease');
+AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'back to remote: bBrakeOverride');
 TEST_FINISHED();
 ]]></ST>
       </Implementation>

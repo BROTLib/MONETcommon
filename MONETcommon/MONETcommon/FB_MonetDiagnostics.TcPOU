@@ -36,6 +36,9 @@ VAR
 	bLastTelescopeStopped	: BOOL;
 	bLastWakeShakeWindow	: BOOL;
 	bLastParkedInPlace		: BOOL;
+	nLastElevationDriveState	: UINT;
+	nLastAzimuthDriveState	: UINT;
+	nLastDerotatorDriveState	: UINT;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -87,6 +90,19 @@ END_IF
 IF (fbDerotator.bEnable <> bLastDerotatorEnabled) OR bHeartbeatTick THEN
 	fbComm.PublishBOOL('diagnostics', 'base', 'DerotatorEnabled', fbDerotator.bEnable);
 	bLastDerotatorEnabled := fbDerotator.bEnable;
+END_IF
+
+IF (fbElevation.DriveState <> nLastElevationDriveState) OR bHeartbeatTick THEN
+	fbComm.PublishINT('diagnostics', 'base', 'ElevationDriveState', fbElevation.DriveState);	// EtherCAT state (8 = OP), 0 without bMonitorDriveState
+	nLastElevationDriveState := fbElevation.DriveState;
+END_IF
+IF (fbAzimuth.DriveState <> nLastAzimuthDriveState) OR bHeartbeatTick THEN
+	fbComm.PublishINT('diagnostics', 'base', 'AzimuthDriveState', fbAzimuth.DriveState);	// EtherCAT state (8 = OP), 0 without bMonitorDriveState
+	nLastAzimuthDriveState := fbAzimuth.DriveState;
+END_IF
+IF (fbDerotator.DriveState <> nLastDerotatorDriveState) OR bHeartbeatTick THEN
+	fbComm.PublishINT('diagnostics', 'base', 'DerotatorDriveState', fbDerotator.DriveState);	// EtherCAT state (8 = OP), 0 without bMonitorDriveState
+	nLastDerotatorDriveState := fbDerotator.DriveState;
 END_IF
 
 IF (fbSafety.error <> bLastSafetyError) OR bHeartbeatTick THEN
