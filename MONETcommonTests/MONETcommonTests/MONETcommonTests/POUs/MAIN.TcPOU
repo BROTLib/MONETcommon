@@ -30,6 +30,8 @@ VAR
 	fbMonetTimeoutsTests : MonetTimeouts_Tests;
 	fbMonetParkLogTests	: FB_MonetParkLog_Tests;	// #279
 	fbMonetSafeStateTests	: MonetSafeState_Tests;
+	fbMonetDriveNotInOpTests	: MonetDriveNotInOp_Tests;
+	fbMonetLocalOperationTests	: MonetLocalOperation_Tests;	// dynamic rigs, one at a time; MonetSafeState_Tests too (the memory area of the test project is at its limit, about 95.7 MB)
 	fbStageAbortTests	: F_StageAbort_Tests;	// suite 34 of 41
 	fbJogRequestTests	: FB_JogRequest_Tests;	// suite 36 of 41 (#148)
 	fbHomeRequestTests	: FB_HomeRequest_Tests;	// suite 35 of 41 (MAXNUMBEROFTESTSUITES); #24 step 6 freed 6 slots (the BROTLib duplicates)

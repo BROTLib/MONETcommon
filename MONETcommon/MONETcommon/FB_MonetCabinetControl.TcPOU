@@ -11,6 +11,10 @@ VAR_INPUT
 	bSafetyAckPending	: BOOL;	// MAIN: SafetyHandling.RestartPending (E-stop released, restart/acknowledge not run yet)
 	bPendantActive		: BOOL;	// MAIN: PendantControl.bEnable (the pendant enable key, conservative: key on = pendant holds authority)
 	iTelescope			: I_Telescope;	// optional: held parked while the cabinet temperature is critical (#32)
+	// #302: MONET/N is not balanced with the mirror covers closed, so the brake-clear key releases the brake only with
+	// all covers open. MAIN: CoverControl.Opened. Unwired = FALSE: nothing is released without the maintenance override.
+	bCoversOpen			: BOOL;
+	tBrakeOverrideHold	: TIME := T#3S;	// Reset held this long when the brake-clear key is turned on arms the override
 END_VAR
 VAR_OUTPUT
 	bCabinetOverTemp	: BOOL;	// cabinet temperature (BT1) is critical (>60°C, until <50°C); parks iTelescope if set
@@ -20,6 +24,15 @@ VAR_OUTPUT
 	// Equal to bCabinetOverTemp: the same hysteresis (set above 60°C, held until below 50°C), no latch beyond that and no reset
 	// needed. Updated in every call; a broken sensor (overrange) also requests the close.
 	bCloseRoofRequest	: BOOL;
+	// #302: MAIN uses these two in local mode instead of AreBrakesCleared(), which is the raw key.
+	// bBrakeClearing: permission, for FB_HydraulicsControl.bBrakeClearing (FALSE closes the brake). Key on, and covers
+	// open or override.
+	// bBrakeRelease: request, for FB_HydraulicsControl.ManualBrake(). Set only when the key is turned on while permitted,
+	// so a key that is already on does not release the brake by itself when the covers reach open.
+	bBrakeClearing		: BOOL;
+	bBrakeRelease		: BOOL;
+	// maintenance override of the cover condition, armed in local mode only, ends when the key or local mode goes off
+	bBrakeOverride		: BOOL;
 END_VAR
 VAR
 	// AT%I*/AT%Q* below are mapped directly on this FB: only one instance per PLC is
@@ -40,6 +53,10 @@ VAR
 	tempCriticalEvent		: FB_EventLog;
 	blinkErrorLamp			: FB_BLINK;
 	blinkPowerLamp			: FB_BLINK;
+	rtKeyClearBrakes		: R_TRIG;
+	tonBrakeOverrideHold	: TON;
+	brakeRefusedEvent		: FB_EventLog;
+	brakeOverrideEvent		: FB_EventLog;
 	commTimer 				: TON := (PT:=T#5S);
 	fbComm					: I_Comm;
 END_VAR
@@ -62,6 +79,21 @@ IF bCabinetOverTemp AND iTelescope <> 0 THEN
 	iTelescope.Park();
 END_IF
 
+// #302: brake release with the cabinet brake-clear key, see the outputs
+tonBrakeOverrideHold(IN := inButtonReset, PT := tBrakeOverrideHold);
+rtKeyClearBrakes(CLK := inKeyClearBrakes);
+IF NOT (inKeyLocal AND inKeyClearBrakes) THEN
+	bBrakeOverride := FALSE;
+ELSIF rtKeyClearBrakes.Q AND tonBrakeOverrideHold.Q THEN
+	bBrakeOverride := TRUE;
+END_IF
+bBrakeClearing := inKeyClearBrakes AND (bCoversOpen OR bBrakeOverride);
+IF NOT bBrakeClearing THEN
+	bBrakeRelease := FALSE;
+ELSIF rtKeyClearBrakes.Q THEN
+	bBrakeRelease := TRUE;
+END_IF
+
 // MONETN#84 (as IAG50cm#93): the error lamp is steady on while the E-stop is pressed and until the safety restart/acknowledge
 // has run (after the release the drives are still in STO). This overrides what MAIN set with SetBlinkError, which is called
 // every scan and takes over again once both inputs are FALSE. The E-stop is not an error flag of any axis or of the safety
@@ -82,6 +114,17 @@ IF commTimer.Q THEN
 END_IF
 
 // events
+brakeRefusedEvent(
+	Trigger 		:= inKeyLocal AND inKeyClearBrakes AND NOT bBrakeClearing,
+	Level 			:= ADSLOG_MSGTYPE_WARN,
+	OnMessage 		:= 'Brake key: mirror covers not open, brake stays closed. Open them, then turn the key off and on (maintenance: hold Reset while turning it on).',
+	comm			:= fbComm);
+brakeOverrideEvent(
+	Trigger 		:= bBrakeOverride,
+	Level 			:= ADSLOG_MSGTYPE_WARN,
+	OnMessage 		:= 'Brake key maintenance override: the brake can be released with the mirror covers not open.',
+	OffMessage 		:= 'Brake key maintenance override ended.',
+	comm			:= fbComm);
 tempEvent(	
 	Trigger 		:= tempWarning.Q1, 
 	Level 			:= ADSLOG_MSGTYPE_WARN,

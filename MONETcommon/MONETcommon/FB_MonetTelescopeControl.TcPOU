@@ -135,6 +135,7 @@ VAR
 	sInitRefusedReason	: STRING(80);
 	nInitRefusedLevel	: UDINT;
 	InitRefusedEvent	: FB_EventLog;
+	sDriveNotInOpReason	: STRING(80);	// built by _DriveNotInOp
 
 	// #2: F_AxisTurn found a turn of the target inside the axis limits. No turn: a goto/track is not started (or a
 	// running track stops) and AzimuthNoTurnEvent / DerotatorNoTurnEvent warn. Taken before the dispatch below can
@@ -408,6 +409,16 @@ VAR
 	sInitRequiredMessage	: STRING(80);
 	nInitRequiredLevel		: UDINT;
 	InitRequiredEvent		: FB_EventLog;
+	// Local power-on (StartLocalPowerOn) and local park (StartLocalPark): one at a time
+	bLocalPowerOn			: BOOL;		// requested or running
+	bLocalPowerOnStart		: BOOL;		// Init() is still to be called
+	bLocalPowerOnEnded		: BOOL;		// either operation ended, not yet suspended again: Suspended stays TRUE
+	bLocalPowerOnCompleted	: BOOL;
+	bLocalPark				: BOOL;		// requested or running
+	bLocalParkStart			: BOOL;		// Park() is still to be called
+	bLocalParkCompleted		: BOOL;
+	tonLocalPowerOnStart	: TON;		// a stale stop has to settle before Init() or Park()
+	nStopCount				: UDINT;
 END_VAR
 VAR CONSTANT
 	tWakeShakeWindow	: TIME := T#15M;	// #151: longest time the brake stays open for the Wake&Shake
@@ -431,6 +442,37 @@ METHOD PROTECTED _ScanBegin
         <ST><![CDATA[nScan := nScan + 1;		// #251
 bSuspended := FALSE;	// X2: this scan runs the automatic body
 bSuspendStop := FALSE;	// #118: back in automatic the body owns a running stop again (it continues the same transaction)
+IF NOT bLocalPowerOn AND NOT bLocalPark THEN
+	bLocalPowerOnEnded := FALSE;
+END_IF
+// local power-on: Init() once a stop that was sent while suspended has settled
+IF bLocalPowerOn AND bLocalPowerOnStart THEN
+	tonLocalPowerOnStart(IN := TRUE, PT := T#10S);
+	IF NOT bStopActive THEN
+		bLocalPowerOnStart := FALSE;
+		bLocalPowerOnCompleted := FALSE;
+		Init();
+	ELSIF tonLocalPowerOnStart.Q THEN
+		bLocalPowerOnStart := FALSE;
+		bLocalPowerOn := FALSE;
+		bLocalPowerOnEnded := TRUE;
+	END_IF
+END_IF
+// local park: Park() once a stop that was sent while suspended has settled. bIsParked is cleared only by a power-on, so after
+// covers or axes were operated by hand on Local it would still be TRUE and the park would end at once.
+IF bLocalPark AND bLocalParkStart THEN
+	tonLocalPowerOnStart(IN := TRUE, PT := T#10S);
+	IF NOT bStopActive THEN
+		bLocalParkStart := FALSE;
+		bLocalParkCompleted := FALSE;
+		bIsParked := FALSE;
+		Park();
+	ELSIF tonLocalPowerOnStart.Q THEN
+		bLocalParkStart := FALSE;
+		bLocalPark := FALSE;
+		bLocalPowerOnEnded := TRUE;
+	END_IF
+END_IF
 // revert fDut1 (set via the Dut1 property, e.g. from an external time bridge over MQTT) to its
 // safe 0.0 default if nothing fresh arrives for a while, instead of serving an arbitrarily
 // stale UT1-UTC correction forever. FB_AltAzTelescopeControl's own body is never called (this FB
@@ -592,7 +634,7 @@ IF bTimeoutPark AND (NOT bTimeoutError OR NOT bTimeoutCanMove OR bIsParked OR NO
 		eParkStage := E_ParkStage.prepare;
 	END_IF
 END_IF
-IF bTimeoutError AND NOT bTimeoutErrorLast AND bTimeoutCanMove AND NOT bIsParked THEN
+IF bTimeoutError AND NOT bTimeoutErrorLast AND bTimeoutCanMove AND NOT bIsParked AND NOT bLocalPowerOn THEN
 	bTimeoutPark := TRUE;
 	bTimeoutParkStarted := TRUE;
 	IF (fbStopTx.abEnabled[1] AND (fbStopTx.abMoving[1] OR aAxis[1].bTracking)) OR
@@ -639,7 +681,7 @@ IF bFocusErrorPark AND (NOT bFocusErrorOnly OR bIsParked OR NOT (bParkActive OR 
 END_IF
 // on the edge that starts the emergency park below (F_ErrorParkRequest: bHwError edge, not parked, no E-stop; the #113 exemption
 // needs an Az/El error, so it cannot apply here), only if the axes can drive (calibrated, enabled, brake open, oil pressure there)
-IF bHwError AND NOT bHwErrorLast AND bFocusErrorOnly AND NOT bIsParked AND fbHydraulics.OilPressureOK AND
+IF bHwError AND NOT bHwErrorLast AND bFocusErrorOnly AND NOT bIsParked AND NOT bLocalPowerOn AND fbHydraulics.OilPressureOK AND
 		F_ParkAxesCanMove(
 			bElCalibrated := fbElevation.Calibrated, bAzCalibrated := fbAzimuth.Calibrated, bDrCalibrated := fbDerotator.Calibrated,
 			bElEnabled := fbElevation.bEnable AND fbElevation.fbAxis.Ready, bAzEnabled := fbAzimuth.bEnable AND fbAzimuth.fbAxis.Ready, bDrEnabled := fbDerotator.bEnable AND fbDerotator.fbAxis.Ready,
@@ -790,7 +832,9 @@ METHOD PROTECTED _Guards
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// If the Telescope dips under the fHorizon (e.g. while tracking, stop and gohome)
-IF fbElevation.Calibrated AND fElevationCurrent < (fHorizon + stMotionUsed.fHorizonMargin) THEN
+// not during a local power-on: it does not move an axis to a target, and the pendant may have left the elevation low; and not during a
+// local park, which drives up to the park position from wherever the elevation is
+IF NOT (bLocalPowerOn OR bLocalPark) AND fbElevation.Calibrated AND fElevationCurrent < (fHorizon + stMotionUsed.fHorizonMargin) THEN
 	IF NOT bStopped AND NOT bGoHomeActive THEN
 		bStopActive := TRUE;
 	ELSIF NOT bHomeBelowHorizon AND NOT bInitRequired THEN	// #72: no automatic motion before the Init that follows manual mode
@@ -806,7 +850,7 @@ METHOD PROTECTED _Timers
       <Implementation>
         <ST><![CDATA[tpPowerOnWarning(IN := bPowerActive OR (NOT fbElevation.bEnable AND fbBrake.BrakeOpen), PT := T#250MS);
 
-tonPowerTimeout(IN := TCS_command = E_TCSCommand.no_command AND NOT bIsParked, PT := stMotionUsed.tIdleParkTimeout, nDivisor := nTimeDivisor);
+tonPowerTimeout(IN := TCS_command = E_TCSCommand.no_command AND NOT bIsParked AND NOT (bLocalPowerOn OR bLocalPark), PT := stMotionUsed.tIdleParkTimeout, nDivisor := nTimeDivisor);
 // #17: state-machine timeouts, checked in _GotoTelescope/_HomeTelescope/_SlewTelescope (which raise the error and
 // clear the flag, so the timer resets on the next scan)
 tonGotoTimeout(IN := bGotoActive, PT := stMotionUsed.tStateMachineTimeout, nDivisor := nTimeDivisor);
@@ -863,7 +907,8 @@ bErrorParkStarted := BROTLib.F_ErrorParkRequest(bHwError := bHwError, bHwErrorLa
 bErrorParkExempt := bErrorParkStarted AND F_WakeShakeErrorExempt(bFirstPowerOnPending := bFirstPowerOnPending,
 	bPowering := bPowerActive OR fbStartup.Initializing, bAzElError := fbAzimuth.bError OR fbElevation.Error,
 	bOtherHwError := fbFocus.Error OR fbDerotator.bError OR bHydraulicsError OR bMainPowerLost);	// #24 step 7 PR 3/PR 7: a hydraulics error or a power failure is never the Wake&Shake fault
-bErrorParkStarted := bErrorParkStarted AND NOT bErrorParkExempt;
+// a local power-on never parks by itself: an error stops it, somebody is at the telescope
+bErrorParkStarted := bErrorParkStarted AND NOT bErrorParkExempt AND NOT bLocalPowerOn;
 bHwErrorLast := bHwError;
 IF bErrorParkStarted THEN
 	Park();	// same routing as an external park: deferred to standstill during a stop (#83/#87)
@@ -874,6 +919,7 @@ END_IF
 bCoverErrorParkStarted := BROTLib.F_ErrorParkRequest(bHwError := fbCovers.Error, bHwErrorLast := bCoverErrorLast,
 	bIsParked := bIsParked, bEstop := bEstopTriggered);
 bCoverErrorLast := fbCovers.Error;
+bCoverErrorParkStarted := bCoverErrorParkStarted AND NOT bLocalPowerOn;
 IF bCoverErrorParkStarted THEN
 	Park();
 END_IF
@@ -1248,7 +1294,17 @@ END_IF]]></ST>
 METHOD PROTECTED _EndOfScan
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// nothing]]></ST>
+        <ST><![CDATA[// a local power-on that ended without completing (error, stop, reset, refused Init): after its ramp stop has settled
+IF bLocalPowerOn AND NOT bLocalPowerOnStart AND NOT bPowerActive AND NOT bStopActive THEN
+	bLocalPowerOn := FALSE;
+	bLocalPowerOnEnded := TRUE;
+END_IF
+// a local park ends parked, or stopped (an error ends in place: its emergency park is queued behind the stop and counts as the park)
+IF bLocalPark AND NOT bLocalParkStart AND NOT bParkActive AND NOT bParkAfterStop AND NOT bStopActive THEN
+	bLocalParkCompleted := bIsParked;
+	bLocalPark := FALSE;
+	bLocalPowerOnEnded := TRUE;
+END_IF]]></ST>
       </Implementation>
     </Method>
     <Method Name="_GotoTelescope" Id="{8976ce61-8856-40e1-8cfb-7b9454a4edbf}" FolderPath="internal methods\">
@@ -1574,6 +1630,48 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="_DriveNotInOp" Id="{f021f9fa-ee3b-41f3-8f3a-db90fef28a24}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// TRUE if a watched drive (HalfBROT bMonitorDriveState) is not in EtherCAT OP; sDriveNotInOpReason names it for Init().
+METHOD PRIVATE _DriveNotInOp : BOOL
+VAR
+	nDrives	: UINT;
+	sDrive	: STRING(12);	// the first one in the order azimuth, elevation, derotator
+	nState	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[sDriveNotInOpReason := '';
+// #156: Init() can run before the first automatic scan assigned the axis references (Visu switch in manual mode)
+IF NOT (__ISVALIDREF(fbAzimuth) AND __ISVALIDREF(fbElevation) AND __ISVALIDREF(fbDerotator)) THEN
+	RETURN;
+END_IF
+IF fbDerotator.DriveNotInOp THEN
+	nDrives := nDrives + 1;
+	sDrive := 'derotator';
+	nState := fbDerotator.DriveState;
+END_IF
+IF fbElevation.DriveNotInOp THEN
+	nDrives := nDrives + 1;
+	sDrive := 'elevation';
+	nState := fbElevation.DriveState;
+END_IF
+IF fbAzimuth.DriveNotInOp THEN
+	nDrives := nDrives + 1;
+	sDrive := 'azimuth';
+	nState := fbAzimuth.DriveState;
+END_IF
+IF nDrives = 0 THEN
+	RETURN;
+END_IF
+// '0x0012' is the first six characters of the state text
+sDriveNotInOpReason := CONCAT(sDrive, CONCAT(' drive not in EtherCAT OP (state ', CONCAT(LEFT(BROTLib.F_EcStateText(nState), 6), ')')));
+IF nDrives > 1 THEN
+	sDriveNotInOpReason := CONCAT(sDriveNotInOpReason, CONCAT(', +', CONCAT(UINT_TO_STRING(nDrives - 1), ' more')));
+END_IF
+_DriveNotInOp := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="_PowerOn" Id="{4c40649f-56d9-4130-9f80-925439540d98}" FolderPath="internal methods\">
       <Declaration><![CDATA[METHOD PRIVATE _PowerOn : BOOL
 VAR_INPUT
@@ -1679,7 +1777,11 @@ CASE ePowerOnStage OF
 	
 		IF fbCovers.Opened AND fbElevation.Calibrated AND fbAzimuth.Calibrated AND fbDerotator.Calibrated AND fbFocus.Calibrated AND
 			bReady AND bStopped AND NOT bBusy AND NOT bTracking THEN
-			ePowerOnStage := E_PowerOnStage.start_move_home;
+			IF bLocalPowerOn THEN
+				ePowerOnStage := E_PowerOnStage.complete;	// local power-on: no move to HOME
+			ELSE
+				ePowerOnStage := E_PowerOnStage.start_move_home;
+			END_IF
 		END_IF
 		
 	E_PowerOnStage.start_move_home:
@@ -1712,9 +1814,17 @@ CASE ePowerOnStage OF
         // #80: same Operational test FB_StartupControl.Update applies this scan; otherwise the completion is ignored
         // while bPower is already FALSE and the startup would stay at 0.8. Wait one more scan instead.
         IF bReady AND bMainReady AND bStopped AND NOT bBusy AND NOT bError AND NOT bEstopTriggered THEN
-            fbStartup.MarkCompleted();
-            bStartupCompleted := TRUE;		// #287: logged in _LogEvents
-            bInitRequired := FALSE;			// #72
+            IF bLocalPowerOn THEN
+                // not online: no READY_STATE 1.0, no move, a normal Init is still required in Remote (#72)
+                fbStartup.MarkAborted();
+                bLocalPowerOn := FALSE;
+                bLocalPowerOnEnded := TRUE;
+                bLocalPowerOnCompleted := TRUE;
+            ELSE
+                fbStartup.MarkCompleted();
+                bStartupCompleted := TRUE;		// #287: logged in _LogEvents
+                bInitRequired := FALSE;			// #72
+            END_IF
             bFirstPowerOnPending := FALSE;	// #113
             bPowerActive := FALSE;
             fElevation := fElevationCurrent;
@@ -1728,6 +1838,127 @@ CASE ePowerOnStage OF
 END_CASE]]></ST>
       </Implementation>
     </Method>
+    <Method Name="StartLocalPowerOn" Id="{605d5eb6-5bc2-43df-8771-4c258db743c2}">
+      <Declaration><![CDATA[// A power-on with the cabinet switch on Local, called by FB_MonetLocalOperation after the confirmation at the cabinet; MAIN
+// then calls the body instead of SuspendAutomatic until LocalOperationActive falls. Differences to a normal power-on: no move to
+// HOME (calibrated axes stay where they are, the others are homed), no automatic park (error, timeout, idle), no horizon guard,
+// and it does not make the telescope online: bInitRequired stays, so no move is accepted. FALSE: a park is pending.
+METHOD StartLocalPowerOn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[StartLocalPowerOn := NOT bLocalPowerOn AND NOT bLocalPark AND NOT bParkActive AND NOT bParkAfterStop;
+IF StartLocalPowerOn THEN
+	bLocalPowerOn := TRUE;
+	bLocalPowerOnCompleted := FALSE;
+	bLocalParkCompleted := FALSE;
+	bLocalPowerOnStart := TRUE;	// Init() in the next body scan (_ScanBegin)
+	bLocalPowerOnEnded := FALSE;
+	tonLocalPowerOnStart(IN := FALSE, PT := T#10S);
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="StartLocalPark" Id="{d3a7c1e4-6b52-4f0d-8a91-2e4c5b7f9a10}">
+      <Declaration><![CDATA[// A park with the cabinet switch on Local, called by FB_MonetLocalOperation after the confirmation at the cabinet; MAIN then calls
+// the body instead of SuspendAutomatic until LocalOperationActive falls. The normal park stages: the three axes drive to the park position
+// if they are calibrated, enabled and the brake is open (otherwise a park in place), the axes are disabled, the brake closes, only then
+// the covers close and the hydraulics go off. Not online afterwards: bInitRequired stays. FALSE: another operation or a park is pending.
+METHOD StartLocalPark : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[StartLocalPark := NOT bLocalPowerOn AND NOT bLocalPark AND NOT bParkActive AND NOT bParkAfterStop;
+IF StartLocalPark THEN
+	bLocalPark := TRUE;
+	bLocalParkCompleted := FALSE;
+	bLocalPowerOnCompleted := FALSE;
+	bLocalParkStart := TRUE;	// Park() in the next body scan (_ScanBegin)
+	bLocalPowerOnEnded := FALSE;
+	tonLocalPowerOnStart(IN := FALSE, PT := T#10S);
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="AbortLocalOperation" Id="{7a4bc2c1-0d33-4278-9d24-08d745ae9457}">
+      <Declaration><![CDATA[// Ends a local operation before it has completed (a condition of FB_MonetLocalOperation is lost, or Stop). A power-on: the same abort as the
+// switch to manual during a power-on; SuspendAutomatic then stops an axis that is still homing. The covers are stopped too.
+// A park: a Stop() (ramp, MC_Stop: clearing the move requests would not stop a running move); the body goes on until the stop has settled.
+METHOD AbortLocalOperation
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF bLocalPark THEN
+	IF bLocalParkStart THEN
+		bLocalParkStart := FALSE;
+		bLocalPark := FALSE;
+		bLocalPowerOnEnded := TRUE;
+	ELSIF NOT bStopActive THEN
+		Stop();
+	END_IF
+	RETURN;
+END_IF
+IF NOT bLocalPowerOn THEN
+	RETURN;
+END_IF
+bLocalPowerOn := FALSE;
+bLocalPowerOnStart := FALSE;
+bLocalPowerOnEnded := TRUE;
+// only after a body scan has run the power-on, so the references are assigned (#156)
+IF fbStartup.Initializing OR bPowerActive THEN
+	bPowerActive := FALSE;
+	bInterrupted := TRUE;
+	_PowerOn();
+	bInterrupted := FALSE;
+	IF __ISVALIDREF(fbCovers) THEN
+		fbCovers.Stop();
+	END_IF
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="LocalOperationActive" Id="{122ca261-da0f-4c30-a69a-f44d2efc363b}">
+      <Declaration><![CDATA[// A local power-on or park is requested or running.
+PROPERTY LocalOperationActive : BOOL]]></Declaration>
+      <Get Name="Get" Id="{12c22d16-182c-44aa-9994-ac8a151ce231}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[LocalOperationActive := bLocalPowerOn OR bLocalPark;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="LocalOperationCompleted" Id="{e2ba3dc0-e5e0-4322-8995-a3b07c77ffa7}">
+      <Declaration><![CDATA[// The last local power-on reached its end, or the last local park ended parked.
+PROPERTY LocalOperationCompleted : BOOL]]></Declaration>
+      <Get Name="Get" Id="{a8e3b779-8983-45ba-9b90-78ca80217f36}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[LocalOperationCompleted := bLocalPowerOnCompleted OR bLocalParkCompleted;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="ParkPending" Id="{8f6c9981-e0ea-4497-8199-7be1b9bb27c5}">
+      <Declaration><![CDATA[// A park is requested, queued behind a stop, or running.
+PROPERTY ParkPending : BOOL]]></Declaration>
+      <Get Name="Get" Id="{f496442e-ea68-4bda-a2eb-1174ef815dca}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[ParkPending := bParkActive OR bParkAfterStop;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="StopCount" Id="{725903a7-319f-4b6b-aea6-b45d7855dfa5}">
+      <Declaration><![CDATA[// +1 per Stop(); FB_MonetLocalOperation detects a stop by the change, also one sent while suspended.
+PROPERTY StopCount : UDINT]]></Declaration>
+      <Get Name="Get" Id="{56188b59-7ade-476e-84ea-c9901263ce46}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[StopCount := nStopCount;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
     <Method Name="SuspendAutomatic" Id="{1d8d9ace-21b3-43be-83fa-2fd1c6bdfc0f}">
       <Declaration><![CDATA[// MAIN calls this instead of the cyclic controller while automatic control is disabled.
 // #118: the moves of the automatic mode are not driven any more, so a move that is still running is stopped once (one MC_Stop
@@ -1747,6 +1978,11 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[bSuspended := TRUE;	// X2: I_TelescopeStatus.Suspended
+bLocalPowerOn := FALSE;
+bLocalPowerOnStart := FALSE;
+bLocalPark := FALSE;
+bLocalParkStart := FALSE;
+bLocalPowerOnEnded := FALSE;
 // #156: the axis references are assigned only by the telescope body. After a start in manual (key on Local) they are still
 // unassigned, so the axis part is skipped until the first automatic scan. The rest (events, READY_STATE) does not use them.
 IF __ISVALIDREF(fbAzimuth) AND __ISVALIDREF(fbElevation) AND __ISVALIDREF(fbDerotator) THEN
@@ -2274,7 +2510,7 @@ IF bInitRequiredLog THEN
 		sInitRequiredMessage := 'automatic mode: init required (manual mode since last startup)';
 	END_IF
 END_IF
-InitRequiredEvent(	Trigger := bInitRequiredLog,
+InitRequiredEvent(	Trigger := bInitRequiredLog AND NOT (bLocalPowerOn OR bLocalPark),	// the text says automatic mode
 				Level := nInitRequiredLevel,
 				FormatString := '%s',
 				OnMessage := sInitRequiredMessage,
@@ -3069,6 +3305,13 @@ IF bStopActive OR bParkActive OR bParkAfterStop THEN
             sInitRefusedReason := 'park in progress, send stop to cancel it';
         END_IF
     END_IF
+// a drive that is not in EtherCAT OP cannot be enabled (NC 0x4466/0x4655): refuse before the covers open
+ELSIF _DriveNotInOp() THEN
+    IF NOT bInitRefused THEN
+        bInitRefused := TRUE;
+        nInitRefusedLevel := ADSLOG_MSGTYPE_WARN;
+        sInitRefusedReason := sDriveNotInOpReason;
+    END_IF
 // AcceptInit refuses while a startup runs or completed (also across a transient interlock, -2), and while suspended.
 ELSIF fbStartup.AcceptInit() THEN
     // #85: nothing stale after power-on (park is kept, it is the safe direction)
@@ -3275,7 +3518,8 @@ END_VAR
 END_VAR
 ]]></Declaration>
         <Implementation>
-          <ST><![CDATA[Suspended := bSuspended;]]></ST>
+          <ST><![CDATA[// TRUE also while a local power-on or park runs the body: no telescope command is offered then
+Suspended := bSuspended OR bLocalPowerOn OR bLocalPark OR bLocalPowerOnEnded;]]></ST>
         </Implementation>
       </Get>
     </Property>
@@ -3397,6 +3641,7 @@ Slew := TRUE;]]></ST>
 // release started it; without this it started once the ramp stop settled and the stop was ignored (MS-137, 3 of 8 runs).
 // A Park() later in the same scan queues again.
 bParkAfterStop := FALSE;
+nStopCount := nStopCount + 1;
 // #96 (D2): a repeated stop while a stop is running re-sends a stop only to axes that are moving again
 IF bStopActive THEN
 	fbStopTx.Restart();

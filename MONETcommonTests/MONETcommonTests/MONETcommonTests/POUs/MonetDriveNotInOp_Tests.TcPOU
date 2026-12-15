@@ -1,0 +1,185 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="MonetDriveNotInOp_Tests" Id="{dfb1f43a-0f93-48ed-8a62-6c5a93c142d2}" SpecialFunc="None">
+    <Declaration><![CDATA[// power=1 with a drive that is not in EtherCAT OP (specs/plans/2026-12-14-drive-not-in-op.md, stage 1).
+FUNCTION_BLOCK MonetDriveNotInOp_Tests EXTENDS TcUnit.FB_TestSuite
+VAR
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[Without_The_Monitor_A_State_Of_Zero_Does_Not_Refuse();
+A_Drive_Not_In_Op_Refuses_The_PowerOn();
+Back_In_Op_The_PowerOn_Is_Accepted();
+Init_In_Manual_From_A_Cold_Start_Does_Not_Fault();
+]]></ST>
+    </Implementation>
+    <Method Name="Without_The_Monitor_A_State_Of_Zero_Does_Not_Refuse" Id="{d1ede933-0442-4f97-a218-1c9f4117939b}">
+      <Declaration><![CDATA[// MONET/S and any telescope without the links: the default, nothing changes
+METHOD PRIVATE Without_The_Monitor_A_State_Of_Zero_Does_Not_Refuse
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Without_The_Monitor_A_State_Of_Zero_Does_Not_Refuse');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+IF rig.ClockValid THEN
+	rig.fbTel.Init();
+	AssertTrue(Condition := NOT rig.fbTel.bInitRefused, Message := 'R1 power-on is not refused');
+	F_Note(bFailed := NOT (NOT rig.fbTel.bInitRefused), sText := 'R1 power-on is not refused');
+	AssertTrue(Condition := rig.fbTel.bPowerActive, Message := 'R1 the power-on starts');
+	F_Note(bFailed := NOT (rig.fbTel.bPowerActive), sText := 'R1 the power-on starts');
+	nStep := 99;
+	TEST_FINISHED();
+ELSIF nCycles > 2000 THEN
+	AssertTrue(Condition := FALSE, Message := 'R1 the astronomical clock never became valid');
+	F_Note(bFailed := NOT (FALSE), sText := 'R1 the astronomical clock never became valid');
+	nStep := 99;
+	TEST_FINISHED();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="A_Drive_Not_In_Op_Refuses_The_PowerOn" Id="{29ecff7f-1453-4025-95f1-d95360fe4359}">
+      <Declaration><![CDATA[// the incident of 2026-12-14: the azimuth drive in PREOP with the error flag
+METHOD PRIVATE A_Drive_Not_In_Op_Refuses_The_PowerOn
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('A_Drive_Not_In_Op_Refuses_The_PowerOn');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	rig.SetDriveMonitor(TRUE);
+	rig.SetDriveState(16#0012, 16#0008, 16#0008);
+	nStep := 10;
+	nCycles := 0;
+10:
+	IF rig.ClockValid AND nCycles > 5 THEN
+		rig.WatchLog('power-on ignored: azimuth drive not in EtherCAT OP (state 0x0012)');
+		rig.fbTel.Init();
+	AssertTrue(Condition := rig.fbTel.bInitRefused, Message := 'R2 the Init() is refused');
+	F_Note(bFailed := NOT (rig.fbTel.bInitRefused), sText := 'R2 the Init() is refused');
+	AssertTrue(Condition := rig.fbTel.sInitRefusedReason = 'azimuth drive not in EtherCAT OP (state 0x0012)', Message := 'R2 the reason names drive and state');
+	F_Note(bFailed := NOT (rig.fbTel.sInitRefusedReason = 'azimuth drive not in EtherCAT OP (state 0x0012)'), sText := 'R2 the reason names drive and state');
+	AssertTrue(Condition := NOT rig.fbTel.bPowerActive, Message := 'R2 no power-on is started');
+	F_Note(bFailed := NOT (NOT rig.fbTel.bPowerActive), sText := 'R2 no power-on is started');
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+	AssertTrue(Condition := FALSE, Message := 'R2 the astronomical clock never became valid');
+	F_Note(bFailed := NOT (FALSE), sText := 'R2 the astronomical clock never became valid');
+	nStep := 99;
+	TEST_FINISHED();
+	END_IF
+20:
+	IF nCycles > 5 THEN
+	AssertTrue(Condition := rig.LogHits = 1, Message := 'R2 one log line with the reason');
+	F_Note(bFailed := NOT (rig.LogHits = 1), sText := 'R2 one log line with the reason');
+	AssertTrue(Condition := NOT rig.fbTel.bPowerActive, Message := 'R2 still no power-on');
+	F_Note(bFailed := NOT (NOT rig.fbTel.bPowerActive), sText := 'R2 still no power-on');
+	nStep := 99;
+	TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Back_In_Op_The_PowerOn_Is_Accepted" Id="{8f9318b8-8ea1-4bb3-9a0f-f881309e6231}">
+      <Declaration><![CDATA[// two drives down: the first is named; all back in OP: accepted
+METHOD PRIVATE Back_In_Op_The_PowerOn_Is_Accepted
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Back_In_Op_The_PowerOn_Is_Accepted');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:
+	rig.SetDriveMonitor(TRUE);
+	rig.SetDriveState(16#0012, 16#0008, 16#0004);
+	nStep := 10;
+	nCycles := 0;
+10:
+	IF rig.ClockValid AND nCycles > 5 THEN
+		rig.fbTel.Init();
+	AssertTrue(Condition := rig.fbTel.sInitRefusedReason = 'azimuth drive not in EtherCAT OP (state 0x0012), +1 more', Message := 'R3 azimuth is named, one more counted');
+	F_Note(bFailed := NOT (rig.fbTel.sInitRefusedReason = 'azimuth drive not in EtherCAT OP (state 0x0012), +1 more'), sText := 'R3 azimuth is named, one more counted');
+		rig.SetDriveState(16#0008, 16#0008, 16#0008);
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+	AssertTrue(Condition := FALSE, Message := 'R3 the astronomical clock never became valid');
+	F_Note(bFailed := NOT (FALSE), sText := 'R3 the astronomical clock never became valid');
+	nStep := 99;
+	TEST_FINISHED();
+	END_IF
+20:
+	IF nCycles > 5 THEN
+		rig.fbTel.Init();
+	AssertTrue(Condition := NOT rig.fbTel.bInitRefused, Message := 'R4 accepted in OP');
+	F_Note(bFailed := NOT (NOT rig.fbTel.bInitRefused), sText := 'R4 accepted in OP');
+	AssertTrue(Condition := rig.fbTel.bPowerActive, Message := 'R4 the power-on starts');
+	F_Note(bFailed := NOT (rig.fbTel.bPowerActive), sText := 'R4 the power-on starts');
+	nStep := 99;
+	TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Init_In_Manual_From_A_Cold_Start_Does_Not_Fault" Id="{dae757ea-d5bc-4263-a346-3a8338e03b38}">
+      <Declaration><![CDATA[// #156: no axis references yet; the drive check must not touch them
+METHOD PRIVATE Init_In_Manual_From_A_Cold_Start_Does_Not_Fault
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Init_In_Manual_From_A_Cold_Start_Does_Not_Fault');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+IF nCycles = 1 THEN
+	rig.SetManual(TRUE);
+	rig.SetDriveMonitor(TRUE);
+	rig.SetDriveState(16#0008, 16#0008, 16#0008);	// all in OP: the drive check comes before the manual-mode check in Init(), the reason under test is the mode
+ELSIF nCycles > 3 THEN
+	rig.fbTel.Init();
+	AssertTrue(Condition := rig.fbTel.bInitRefused, Message := 'R6 refused');
+	F_Note(bFailed := NOT (rig.fbTel.bInitRefused), sText := 'R6 refused');
+	AssertTrue(Condition := rig.fbTel.sInitRefusedReason = 'automatic mode off', Message := 'R6 for the manual mode, not for a drive');
+	F_Note(bFailed := NOT (rig.fbTel.sInitRefusedReason = 'automatic mode off'), sText := 'R6 for the manual mode, not for a drive');
+	nStep := 99;
+	TEST_FINISHED();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
