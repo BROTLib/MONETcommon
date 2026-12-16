@@ -64,8 +64,18 @@ interface (`E_TCSCommand`: `PowerOn`, `GoHome`, `GoTo`, `Track`, `Slew`,
 `Park`, `Stop`, ...), drives the Az/El/derotator axes through the HalfBROT
 `FB_AxisControl`-based blocks, coordinates the mirror covers, focus,
 hydraulics and safety, publishes MQTT telemetry and handles error states and
-recovery. Each site passes its own pointing model (`fbPointing`,
-`fbPointingInverse`) from `MAIN`.
+recovery. Each site passes its own pointing model (`ipPointing`, a `BROTLib.FB_PointingModelForward`) and the PLC's one
+`BROTLib.FB_PersistentWriter` (`ipPersistentWriter`, shared with the focus) from `MAIN`, and sets
+`PointingSetup := TelescopeControl` on its MQTT block.
+
+**Pointing model at runtime (breaking).** The values given to the model in `MAIN` are only the defaults. A set sent over
+MQTT (`pm_<term>`, `pm_id`, `pm_apply=1`; see BROTLib) is applied whole or not at all, stored in the persistent data and
+**wins over `MAIN`, also after an activation, until `pm_reset=1`**. It is refused while a goto, slew, track, gohome,
+park, power-on or stop is under way. After an accepted change or a reset the elevation and azimuth offsets are cleared,
+and the log topic gets one line per changed term with the old and new value. Telemetry: `POINTING.MODEL.TYPE`, `.ID`,
+`.SOURCE` (`default`, `stored`, `mqtt`) and one field per term. After a restart, a stored set of another model type or
+with an unknown term is not used (the `MAIN` values stay, an error is logged); a term the stored set does not have is 0.
+Without `ipPointing` the telescope reports **software error 16#33** and does not move.
 
 **Command inputs are edge-triggered and read-only (#24 step 5, breaking).** The inputs inherited from BROTLib's
 `FB_BaseTelescopeControl` (`bPower`, `bGoHome`, `bPark`, `bTrack`, `bGoto`, `bSlew`, `bStop`, `bReset`) are never written

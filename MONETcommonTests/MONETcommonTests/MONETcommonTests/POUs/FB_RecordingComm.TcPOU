@@ -5,6 +5,7 @@
 // 'PublishINT', 'PublishBOOL', 'PublishString'), the topic (parameter) and the value, in call order. Up to 64 records; more
 // are counted in nOverflow and dropped. A publish to another domain/location than 'telescope'/'dome' is counted in
 // nOtherAddress (and recorded). Clear() empties it.
+{attribute 'enable_dynamic_creation'}
 FUNCTION_BLOCK FB_RecordingComm EXTENDS FB_NullComm
 VAR_OUTPUT
 	nCount			: INT;

@@ -2,7 +2,7 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
   <POU Name="FB_MonetTelescopeControl" Id="{392c90d3-a441-4c8d-a752-42b25b49f5cd}" SpecialFunc="None">
     <Declaration><![CDATA[// X2 (BROTLib 0.26.0): also the read-only I_TelescopeStatus for the HMI gateway, from the outputs of this block.
-FUNCTION_BLOCK FB_MonetTelescopeControl EXTENDS FB_AltAzTelescopeControl IMPLEMENTS I_AltAzTelescope, BROTLib.I_TelescopeStatus
+FUNCTION_BLOCK FB_MonetTelescopeControl EXTENDS FB_AltAzTelescopeControl IMPLEMENTS I_AltAzTelescope, BROTLib.I_TelescopeStatus, BROTLib.I_PointingSetup
 VAR_INPUT
 	fbFocus				: I_Focus;
 	// the concrete block, not I_MirrorCovers: an E-stop / safety error stops the covers (Stop(), which I_MirrorCovers does not carry,
@@ -14,8 +14,13 @@ VAR_INPUT
 	fbAzimuth			: REFERENCE TO FB_AzimuthControl;
 	fbDerotator			: REFERENCE TO FB_DerotatorControl;
 
-	fbPointing			: REFERENCE TO FB_PointingModelForward;
-	fbPointingInverse	: REFERENCE TO FB_PointingModelInversion;
+	// the alt-az pointing model of this telescope (MAIN: a BROTLib.FB_PointingModelForward). Its FB_init values are the
+	// defaults; a set taken by ApplyPointing (MQTT pm_apply) is stored and wins over them, also after an activation, until
+	// ResetPointing (pm_reset). Not assigned: software error 16#33.
+	ipPointing			: BROTLib.I_AltAzPointingModel;
+	// the one BROTLib.FB_PersistentWriter of the PLC runtime: writes the stored pointing set to disk. 0 = it is only
+	// written on a clean TwinCAT shutdown, logged as an error
+	ipPersistentWriter	: BROTLib.I_PersistentWriter;
 
 	bBrakeClearing		: BOOL	:= TRUE;
 
@@ -419,6 +424,10 @@ VAR
 	bLocalParkCompleted		: BOOL;
 	tonLocalPowerOnStart	: TON;		// a stale stop has to settle before Init() or Park()
 	nStopCount				: UDINT;
+	// pointing model: the stored set is restored once, on the first scan with ipPointing (also a suspended one)
+	bPointingRestored		: BOOL;
+	sPointingSource			: STRING(7) := 'default';	// default / stored / mqtt, published as POINTING.MODEL.SOURCE
+	bNoPointingLogged		: BOOL;
 END_VAR
 VAR CONSTANT
 	tWakeShakeWindow	: TIME := T#15M;	// #151: longest time the brake stays open for the Wake&Shake
@@ -426,10 +435,13 @@ END_VAR
 VAR PERSISTENT
 	nInterruptedAutoClearCount	: UDINT;	// how many times auto-clear has fired, ever
 	nStopForcedCount			: UDINT;	// #96: stops that settled on the timeout without StopDone from every axis, should stay 0
+	stPointingStored			: BROTLib.ST_PointingTermSet;	// the last accepted set, valid while bPointingStored
+	bPointingStored				: BOOL;
 END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// The command model is in FB_BaseTelescopeControl (BROTLib 0.20.0, #25 step 5.4); this block fills in its hook methods.
+_RestorePointing();
 SUPER^();
 ]]></ST>
     </Implementation>
@@ -527,6 +539,15 @@ END_IF
 IF bMotionConfigInvalid THEN
 	bSoftwareError := TRUE;
 	nSoftwareErrorID := 16#32;
+END_IF
+// without a pointing model nothing may move: the telescope would be off by the whole model and nobody would see why
+IF ipPointing = 0 THEN
+	bSoftwareError := TRUE;
+	nSoftwareErrorID := 16#33;
+	IF NOT bNoPointingLogged THEN
+		bNoPointingLogged := TRUE;
+		_PointingLog(sLevel := 'ERROR', sMessage := 'pointing: no model assigned (ipPointing), error 16#33');
+	END_IF
 END_IF
 
 // get error ID, reset if bReset command is set
@@ -1978,6 +1999,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[bSuspended := TRUE;	// X2: I_TelescopeStatus.Suspended
+_RestorePointing();
 bLocalPowerOn := FALSE;
 bLocalPowerOnStart := FALSE;
 bLocalPark := FALSE;
@@ -2230,12 +2252,16 @@ CASE eSlewStage OF
 			eSlewStage := E_SlewStage.start_move;
 		END_IF				
 	E_SlewStage.start_move:
-		fbPointing(
-			fAzimuth			:= fAzimuth,
-			fElevation			:= fElevation,
-			fAzimuthOffset		=> fAzimuthPointingOffset,
-			fElevationOffset	=> fElevationPointingOffset
-		);	
+		fAzimuthPointingOffset := 0.0;
+		fElevationPointingOffset := 0.0;
+		IF ipPointing <> 0 THEN
+			ipPointing.Forward(
+				fAzimuth			:= fAzimuth,
+				fElevation			:= fElevation,
+				fAzimuthOffset		=> fAzimuthPointingOffset,
+				fElevationOffset	=> fElevationPointingOffset
+			);
+		END_IF
 		// #2: the axes would clamp a position outside their limits to another one, so refuse it before any move
 		fSlewAzimuth := fAzimuth + fAzimuthPointingOffset + F_AzimuthOffsetOnAxis(fAzimuthOffset, fElevation);
 		fSlewDerotator := fElevation + fDerotatorOffset;
@@ -2750,12 +2776,16 @@ eq2hor(
 	ha => fHourAngleCalc);
 
 // apply pointing model
-fbPointing(
-	fAzimuth			:= fAzimuthCalc,
-	fElevation			:= fElevationCalc,
-	fAzimuthOffset		=> fAzimuthPointingOffset,
-	fElevationOffset	=> fElevationPointingOffset
-);
+fAzimuthPointingOffset := 0.0;
+fElevationPointingOffset := 0.0;
+IF ipPointing <> 0 THEN
+	ipPointing.Forward(
+		fAzimuth			:= fAzimuthCalc,
+		fElevation			:= fElevationCalc,
+		fAzimuthOffset		=> fAzimuthPointingOffset,
+		fElevationOffset	=> fElevationPointingOffset
+	);
+END_IF
 // 2026-11-11 offset ramp: while an axis tracks (or a track is requested) a new offset is ramped (FB_OffsetRamp), otherwise
 // applied at once. The ramp of the elevation offset also smooths the 1/COS factor of the azimuth offset below.
 fbElevationOffsetRamp(fTarget := fElevationOffset, bEnable := bTrackActive OR fbElevation.Tracking,
@@ -2817,12 +2847,16 @@ fElevationCurrent := fbElevation.fActualPosition;
 fDerotatorCurrent := fbDerotator.fActualPosition;
 
 // apply inverse pointing model
-fbPointingInverse(
-	fAzimuth			:= fAzimuthCurrent,
-	fElevation			:= fElevationCurrent,
-	fAzimuthOffset  	=> fAzimuthPointingOffset2,
-	fElevationOffset	=> fElevationPointingOffset2
-);
+fAzimuthPointingOffset2 := 0.0;
+fElevationPointingOffset2 := 0.0;
+IF ipPointing <> 0 THEN
+	ipPointing.Inverse(
+		fAzimuth			:= fAzimuthCurrent,
+		fElevation			:= fElevationCurrent,
+		fAzimuthOffset  	=> fAzimuthPointingOffset2,
+		fElevationOffset	=> fElevationPointingOffset2
+	);
+END_IF
 fAzimuthCurrentSky := fAzimuthCurrent - fAzimuthPointingOffset2;
 fElevationCurrentSky := fElevationCurrent - fElevationPointingOffset2;
 
@@ -3848,6 +3882,245 @@ END_VAR
 eLastRejectedCommand := eCommand;
 eLastRejectReason := eReason;
 bCommandRejected := TRUE;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ApplyPointing" Id="{8b404e7d-2712-4636-80c2-62acd97aaa03}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// I_PointingSetup: a new set of pointing terms (MQTT pm_apply), all or nothing. Refused with busy while a move, a
+// park, a power-on or a stop is under way: no target step in the middle of a track (BROTLib#193). Accepted: the set is
+// stored, the elevation and azimuth offsets are cleared (they corrected the old model).
+METHOD ApplyPointing : BROTLib.E_PointingReject
+VAR_IN_OUT CONSTANT
+	stSet		: BROTLib.ST_PointingTermSet;
+END_VAR
+VAR_OUTPUT
+	sTerm		: STRING(15);
+END_VAR
+VAR
+	stOld		: BROTLib.ST_PointingTermSet;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[sTerm := '';
+_RestorePointing();
+IF ipPointing = 0 OR _PointingBusy() THEN
+	ApplyPointing := BROTLib.E_PointingReject.busy;
+	RETURN;
+END_IF
+stOld := ipPointing.TermSet;
+ApplyPointing := ipPointing.ApplyTerms(stSet := stSet, sTerm => sTerm);
+IF ApplyPointing <> BROTLib.E_PointingReject.none THEN
+	RETURN;
+END_IF
+stPointingStored := ipPointing.TermSet;
+bPointingStored := TRUE;
+sPointingSource := 'mqtt';
+_PointingChanged(stOld := stOld);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ResetPointing" Id="{c24e58bf-3951-48fa-98c8-c13b234b1cea}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// I_PointingSetup: back to the FB_init values of the model (MQTT pm_reset) and forget the stored set. Same rule as
+// ApplyPointing.
+METHOD ResetPointing : BROTLib.E_PointingReject
+VAR
+	stOld		: BROTLib.ST_PointingTermSet;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_RestorePointing();
+IF ipPointing = 0 OR _PointingBusy() THEN
+	ResetPointing := BROTLib.E_PointingReject.busy;
+	RETURN;
+END_IF
+stOld := ipPointing.TermSet;
+ipPointing.ResetToDefault();
+bPointingStored := FALSE;	// written too, else the old set would be back after a restart
+sPointingSource := 'default';
+_PointingChanged(stOld := stOld);
+ResetPointing := BROTLib.E_PointingReject.none;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_PointingBusy" Id="{7429651c-92d8-46cc-9010-9a9e19c33878}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// TRUE while the pointing model must not change. Suspended (manual mode) no target is computed, so only a stop that is
+// still running counts; the move flags of the last automatic scan may be stale then.
+METHOD PRIVATE _PointingBusy : BOOL
+VAR
+	stState		: BROTLib.ST_CommandState;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stState := _CommandState(eExcludeOwn := E_TCSCommand.no_command);
+IF bSuspended THEN
+	_PointingBusy := stState.bStop;
+ELSE
+	_PointingBusy := stState.bMoveActive OR stState.bGoHomeActive OR stState.bParkPending OR stState.bPowering OR stState.bStop;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_PointingChanged" Id="{6db21119-2c4e-400b-881c-09ab7cd1e39d}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// After ApplyPointing or ResetPointing: clear the offsets, write the persistent data, log every changed term (so the
+// old set can be sent again) and publish the new one.
+METHOD PRIVATE _PointingChanged
+VAR_INPUT
+	stOld		: BROTLib.ST_PointingTermSet;
+END_VAR
+VAR
+	stNew		: BROTLib.ST_PointingTermSet;
+	i			: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[fElevationOffset := 0.0;
+fAzimuthOffset := 0.0;
+IF ipPersistentWriter <> 0 THEN
+	ipPersistentWriter.Request();
+ELSE
+	_PointingLog(sLevel := 'WARNING', sMessage := 'pointing: no persistent writer, the change is lost after an unclean stop');
+END_IF
+stNew := ipPointing.TermSet;
+_PointingLog(sLevel := 'INFO', sMessage := CONCAT(CONCAT(CONCAT('pointing model changed, id "', stOld.sModelId),
+	CONCAT('" -> "', stNew.sModelId)), CONCAT('", source ', sPointingSource)));
+FOR i := 1 TO stNew.nTerms DO
+	IF stNew.aTerms[i].fValue <> stOld.aTerms[i].fValue THEN
+		_PointingLog(sLevel := 'INFO', sMessage := CONCAT(CONCAT(CONCAT('pointing ', stNew.aTerms[i].sName),
+			CONCAT(' ', LREAL_TO_STRING(stOld.aTerms[i].fValue))), CONCAT(' -> ', LREAL_TO_STRING(stNew.aTerms[i].fValue))));
+	END_IF
+END_FOR
+_PublishPointing();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_RestorePointing" Id="{2a71e990-78a8-4998-99ac-293d2f79706e}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// Once, with ipPointing assigned: put the stored set into the model. A set of another model type, or with a term the
+// model does not have, is not used (the FB_init values stay). A term the set does not have (the model got a new one) is
+// 0, not its FB_init value: the set was fitted without it. The stored set is kept in every case.
+METHOD PROTECTED _RestorePointing
+VAR
+	stModel		: BROTLib.ST_PointingTermSet;
+	stRestore	: BROTLib.ST_PointingTermSet;
+	eResult		: BROTLib.E_PointingReject;
+	sTerm		: STRING(15);
+	nStored		: UINT;
+	i			: UINT;
+	k			: UINT;
+	bFound		: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF bPointingRestored OR ipPointing = 0 THEN
+	RETURN;
+END_IF
+bPointingRestored := TRUE;
+IF ipPersistentWriter = 0 THEN
+	_PointingLog(sLevel := 'ERROR', sMessage := 'pointing: no persistent writer assigned (ipPersistentWriter)');
+END_IF
+IF NOT bPointingStored THEN
+	RETURN;
+END_IF
+stModel := ipPointing.TermSet;
+IF stPointingStored.sModelType <> stModel.sModelType THEN
+	_PointingLog(sLevel := 'ERROR', sMessage := CONCAT(CONCAT('pointing: stored set is of model ', stPointingStored.sModelType),
+		', built-in values kept'));
+	RETURN;
+END_IF
+nStored := MIN(stPointingStored.nTerms, 32);
+FOR i := 1 TO nStored DO
+	bFound := FALSE;
+	FOR k := 1 TO stModel.nTerms DO
+		bFound := bFound OR stPointingStored.aTerms[i].sName = stModel.aTerms[k].sName;
+	END_FOR
+	IF NOT bFound THEN
+		_PointingLog(sLevel := 'ERROR', sMessage := CONCAT(CONCAT('pointing: stored term ', stPointingStored.aTerms[i].sName),
+			' unknown to the model, built-in values kept'));
+		RETURN;
+	END_IF
+END_FOR
+stRestore := stModel;
+stRestore.sModelId := stPointingStored.sModelId;
+FOR k := 1 TO stModel.nTerms DO
+	bFound := FALSE;
+	FOR i := 1 TO nStored DO
+		IF stPointingStored.aTerms[i].sName = stModel.aTerms[k].sName THEN
+			stRestore.aTerms[k].fValue := stPointingStored.aTerms[i].fValue;
+			bFound := TRUE;
+		END_IF
+	END_FOR
+	IF NOT bFound THEN
+		stRestore.aTerms[k].fValue := 0.0;
+		_PointingLog(sLevel := 'WARNING', sMessage := CONCAT(CONCAT('pointing: stored set has no term ', stModel.aTerms[k].sName),
+			', it is 0'));
+	END_IF
+END_FOR
+eResult := ipPointing.ApplyTerms(stSet := stRestore, sTerm => sTerm);
+IF eResult <> BROTLib.E_PointingReject.none THEN
+	_PointingLog(sLevel := 'ERROR', sMessage := CONCAT(CONCAT(CONCAT('pointing: stored set refused (',
+		BROTLib.F_PointingRejectText(eReason := eResult)), CONCAT(' ', sTerm)), '), built-in values kept'));
+	RETURN;
+END_IF
+sPointingSource := 'stored';
+_PointingLog(sLevel := 'INFO', sMessage := CONCAT(CONCAT('pointing: stored set "', stRestore.sModelId), '" restored'));
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_PublishPointing" Id="{dfadb5a7-6f32-44c3-8aeb-b1296b1eaa36}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// POINTING.MODEL.TYPE/ID/SOURCE and one field per active term, so that every frame can record its model.
+METHOD PRIVATE _PublishPointing
+VAR
+	stSet		: BROTLib.ST_PointingTermSet;
+	i			: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF fbComm = 0 OR ipPointing = 0 THEN
+	RETURN;
+END_IF
+stSet := ipPointing.TermSet;
+fbComm.PublishString('telescope', 'dome', 'POINTING.MODEL.TYPE', stSet.sModelType);
+fbComm.PublishString('telescope', 'dome', 'POINTING.MODEL.ID', stSet.sModelId);
+fbComm.PublishString('telescope', 'dome', 'POINTING.MODEL.SOURCE', sPointingSource);
+FOR i := 1 TO stSet.nTerms DO
+	fbComm.PublishLREAL('telescope', 'dome', CONCAT('POINTING.MODEL.', stSet.aTerms[i].sName), stSet.aTerms[i].fValue);
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_PointingLog" Id="{43802c9a-9a22-4a9f-867e-187559e4c508}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// ADS log and log topic.
+METHOD PRIVATE _PointingLog
+VAR_INPUT
+	sLevel		: STRING(10);
+	sMessage	: STRING(255);
+END_VAR
+VAR
+	nLevel		: DWORD;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[nLevel := ADSLOG_MSGTYPE_HINT;
+IF sLevel = 'ERROR' THEN
+	nLevel := ADSLOG_MSGTYPE_ERROR;
+ELSIF sLevel = 'WARNING' THEN
+	nLevel := ADSLOG_MSGTYPE_WARN;
+END_IF
+ADSLOGSTR(nLevel OR ADSLOG_MSGTYPE_LOG, '%s', sMessage);
+IF fbComm <> 0 THEN
+	fbComm.PublishLog(level := sLevel, message := sMessage);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_PublishStaticTelemetry" Id="{7019f91c-5856-4f3f-bef4-d4ab756ee50b}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// every 30 s and at the start: the base fields, then the pointing model (also sent right after a change)
+METHOD _PublishStaticTelemetry : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SUPER^._PublishStaticTelemetry();
+_PublishPointing();
+]]></ST>
       </Implementation>
     </Method>
   </POU>

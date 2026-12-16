@@ -19,7 +19,6 @@ VAR
 	stFocusOut		: HalfBROT.ST_FocusOut;
 	fbBrakeHyd		: FB_BrakeHydraulicsMock;
 	fbPointing		: FB_PointingModelForward(AOFF := 0.0, BNP := 0.0, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);	// zero coefficients
-	fbPointingInv	: FB_PointingModelInversion(fbPointing := fbPointing);
 	fbTel			: FB_MonetTelescopeControl(comm := fbComm);
 	fbLocal			: FB_MonetLocalOperation;	// MAIN calls it before the telescope; idle unless a test requests it
 	bPendantIn		: BOOL;
@@ -186,8 +185,7 @@ ELSE
 		fbElevation := fbElev,
 		fbAzimuth := fbAzim,
 		fbDerotator := fbDero,
-		fbPointing := fbPointing,
-		fbPointingInverse := fbPointingInv,
+		ipPointing := fbPointing,
 		bEstopTriggered := bEstopIn,
 		bSafetyError := bSafetyIn,
 		bMainReady := bMainReadyIn,
