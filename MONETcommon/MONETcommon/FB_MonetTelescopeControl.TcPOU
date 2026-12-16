@@ -3946,7 +3946,7 @@ ResetPointing := BROTLib.E_PointingReject.none;
 // still running counts; the move flags of the last automatic scan may be stale then.
 METHOD PRIVATE _PointingBusy : BOOL
 VAR
-	stState		: BROTLib.ST_CommandState;
+	stState		: ST_CommandState;
 END_VAR
 ]]></Declaration>
       <Implementation>
