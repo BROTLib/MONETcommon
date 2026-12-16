@@ -6,6 +6,25 @@
 // park stage at the end of that scan; the lines are read from FB_LogRecordingComm.
 FUNCTION_BLOCK FB_MonetParkLog_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
+	fbNull	: FB_NullComm;
+	// the pointing model tests (I_PointingSetup of FB_MonetTelescopeControl) are here because the test project has no memory
+	// for another suite; their probes are created per test
+	fbModelAccept	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterAccept	: FB_PersistentWriterStub;
+	fbModelBusy	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterBusy	: FB_PersistentWriterStub;
+	fbModelBad	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterBad	: FB_PersistentWriterStub;
+	fbModelStored	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterStored	: FB_PersistentWriterStub;
+	fbModelMissing	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterMissing	: FB_PersistentWriterStub;
+	fbModelWrong	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterWrong	: FB_PersistentWriterStub;
+	fbModelReset	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterReset	: FB_PersistentWriterStub;
+	fbModelPublish	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
+	fbWriterPublish	: FB_PersistentWriterStub;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -15,6 +34,14 @@ End_Logs_Completed_After_The_Last_Progress();
 Idle_Logs_Nothing();
 Restarted_Park_Logs_Its_Stages_Again();
 Stage_Kept_Over_Scans_Is_Logged_Once();
+Pointing_Accepted_When_Idle();
+Pointing_Refused_While_Busy();
+Pointing_Bad_Set_Changes_Nothing();
+Pointing_Stored_Set_Is_Restored();
+Pointing_Missing_Term_Is_Zero();
+Pointing_Stored_Set_Of_Another_Model_Is_Ignored();
+Pointing_Reset_Forgets_The_Stored_Set();
+Pointing_Is_Published();
 ]]></ST>
     </Implementation>
     <Method Name="Emergency_Park_Logs_Commencing_Before_Progress" Id="{a6695d5c-93ba-4935-b884-838fe5739b92}">
@@ -135,6 +162,341 @@ fb(bParkActive := TRUE, nStage := 80, comm := comm);
 fb(bParkActive := TRUE, nStage := 80, comm := comm);
 fb(bParkActive := TRUE, nStage := 80, comm := comm);
 AssertEquals_INT(Expected := 2, Actual := comm.nCount, Message := 'commencing and stage 80 once');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Accepted_When_Idle" Id="{355b28c4-ff81-4327-b4b6-9ba5a6e70df6}">
+      <Declaration><![CDATA[// Applied, stored, written, elevation and azimuth offsets cleared, derotator offset kept.
+METHOD PRIVATE Pointing_Accepted_When_Idle
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+	fEl	: LREAL;
+	fAz	: LREAL;
+	fDero	: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Accepted_When_Idle');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelAccept;
+pTel^.ipPersistentWriter := fbWriterAccept;
+pTel^.SetOffsets(fValue := 0.01);
+stSet := fbModelAccept.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+eResult := pTel^.ApplyPointing(stSet := stSet, sTerm => sTerm);
+AssertTrue(eResult = BROTLib.E_PointingReject.none, 'accepted');
+stNow := fbModelAccept.TermSet;
+AssertEquals_LREAL(Expected := 0.3, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'BNP');
+AssertEquals_STRING(Expected := 'mqtt', Actual := pTel^.Source(), Message := 'source');
+AssertEquals_UDINT(Expected := 1, Actual := fbWriterAccept.nRequests, Message := 'writes asked for');
+AssertTrue(pTel^.Stored(), 'stored');
+pTel^.Offsets(fElevationValue => fEl, fAzimuthValue => fAz, fDerotatorValue => fDero);
+AssertEquals_LREAL(Expected := 0.0, Actual := fEl, Delta := 1.0E-9, Message := 'elevation offset cleared');
+AssertEquals_LREAL(Expected := 0.0, Actual := fAz, Delta := 1.0E-9, Message := 'azimuth offset cleared');
+AssertEquals_LREAL(Expected := 0.01, Actual := fDero, Delta := 1.0E-9, Message := 'derotator offset kept');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Refused_While_Busy" Id="{4d40585d-8b2b-45de-b67f-b125a4d94596}">
+      <Declaration><![CDATA[// goto, slew, track, gohome, park, power-on and stop refuse apply and reset.
+METHOD PRIVATE Pointing_Refused_While_Busy
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+	n	: INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Refused_While_Busy');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelBusy;
+pTel^.ipPersistentWriter := fbWriterBusy;
+stSet := fbModelBusy.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+FOR n := 1 TO 7 DO
+	pTel^.SetBusy(nWhat := n);
+	eResult := pTel^.ApplyPointing(stSet := stSet, sTerm => sTerm);
+	AssertTrue(eResult = BROTLib.E_PointingReject.busy, 'apply refused');
+	eResult := pTel^.ResetPointing();
+	AssertTrue(eResult = BROTLib.E_PointingReject.busy, 'reset refused');
+END_FOR
+stNow := fbModelBusy.TermSet;
+AssertEquals_LREAL(Expected := 0.2, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'unchanged');
+AssertEquals_UDINT(Expected := 0, Actual := fbWriterBusy.nRequests, Message := 'writes asked for');
+pTel^.SetBusy(nWhat := 0);
+eResult := pTel^.ApplyPointing(stSet := stSet, sTerm => sTerm);
+AssertTrue(eResult = BROTLib.E_PointingReject.none, 'accepted when idle again');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Bad_Set_Changes_Nothing" Id="{15d8603d-acd1-41e3-9be3-ec00d1db14ff}">
+      <Declaration><![CDATA[// A refused set: nothing stored, offsets kept.
+METHOD PRIVATE Pointing_Bad_Set_Changes_Nothing
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+	fEl	: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Bad_Set_Changes_Nothing');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelBad;
+pTel^.ipPersistentWriter := fbWriterBad;
+pTel^.SetOffsets(fValue := 0.01);
+stSet := fbModelBad.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+stSet.nTerms := 8;
+eResult := pTel^.ApplyPointing(stSet := stSet, sTerm => sTerm);
+AssertTrue(eResult = BROTLib.E_PointingReject.missing_term, 'term missing');
+stNow := fbModelBad.TermSet;
+AssertEquals_LREAL(Expected := 0.2, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'unchanged');
+AssertEquals_UDINT(Expected := 0, Actual := fbWriterBad.nRequests, Message := 'writes asked for');
+AssertFalse(pTel^.Stored(), 'not stored');
+pTel^.Offsets(fElevationValue => fEl);
+AssertEquals_LREAL(Expected := 0.01, Actual := fEl, Delta := 1.0E-9, Message := 'offset kept');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Stored_Set_Is_Restored" Id="{54c74725-2c06-4984-864c-abd5d35ec07e}">
+      <Declaration><![CDATA[// The stored set wins over the FB_init values.
+METHOD PRIVATE Pointing_Stored_Set_Is_Restored
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Stored_Set_Is_Restored');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelStored;
+pTel^.ipPersistentWriter := fbWriterStored;
+stSet := fbModelStored.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+pTel^.Store(stSet := stSet);
+pTel^.Restore();
+stNow := fbModelStored.TermSet;
+AssertEquals_LREAL(Expected := 0.3, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'BNP restored');
+AssertEquals_STRING(Expected := 'stored', Actual := pTel^.Source(), Message := 'source');
+AssertEquals_STRING(Expected := 'new', Actual := stNow.sModelId, Message := 'id');
+AssertEquals_UDINT(Expected := 0, Actual := fbWriterStored.nRequests, Message := 'writes asked for');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Missing_Term_Is_Zero" Id="{07640804-dd1e-4a3d-a368-4d1fadc4633f}">
+      <Declaration><![CDATA[// A stored set without a term of the model: that term is 0, not its FB_init value.
+METHOD PRIVATE Pointing_Missing_Term_Is_Zero
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Missing_Term_Is_Zero');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelMissing;
+pTel^.ipPersistentWriter := fbWriterMissing;
+stSet := fbModelMissing.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+stSet.aTerms[1] := stSet.aTerms[9];
+stSet.nTerms := 8;
+pTel^.Store(stSet := stSet);
+pTel^.Restore();
+stNow := fbModelMissing.TermSet;
+AssertEquals_LREAL(Expected := 0.0, Actual := stNow.aTerms[1].fValue, Delta := 1.0E-9, Message := 'AOFF is 0');
+AssertEquals_LREAL(Expected := 0.3, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'BNP restored');
+AssertEquals_STRING(Expected := 'stored', Actual := pTel^.Source(), Message := 'source');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Stored_Set_Of_Another_Model_Is_Ignored" Id="{affa3d68-4cf9-40c0-93cf-daa413b7d236}">
+      <Declaration><![CDATA[// Other model type, or an unknown term: the FB_init values stay.
+METHOD PRIVATE Pointing_Stored_Set_Of_Another_Model_Is_Ignored
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Stored_Set_Of_Another_Model_Is_Ignored');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelWrong;
+pTel^.ipPersistentWriter := fbWriterWrong;
+stSet := fbModelWrong.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+stSet.sModelType := 'OTHER';
+pTel^.Store(stSet := stSet);
+pTel^.Restore();
+stNow := fbModelWrong.TermSet;
+AssertEquals_LREAL(Expected := 0.2, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'type: unchanged');
+AssertEquals_STRING(Expected := 'default', Actual := pTel^.Source(), Message := 'source');
+__DELETE(pTel);
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelWrong;
+pTel^.ipPersistentWriter := fbWriterWrong;
+stSet := fbModelWrong.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+stSet.aTerms[3].sName := 'XYZ';
+pTel^.Store(stSet := stSet);
+pTel^.Restore();
+stNow := fbModelWrong.TermSet;
+AssertEquals_LREAL(Expected := 0.2, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'unknown term: unchanged');
+AssertEquals_STRING(Expected := 'default', Actual := pTel^.Source(), Message := 'source');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Reset_Forgets_The_Stored_Set" Id="{661d6c53-96de-4a8f-a2e8-2f118ab19373}">
+      <Declaration><![CDATA[// pm_reset: the FB_init values, nothing stored, written.
+METHOD PRIVATE Pointing_Reset_Forgets_The_Stored_Set
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Reset_Forgets_The_Stored_Set');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelReset;
+pTel^.ipPersistentWriter := fbWriterReset;
+stSet := fbModelReset.TermSet;
+stSet.sModelId := 'new';
+stSet.aTerms[2].fValue := 0.3;
+eResult := pTel^.ApplyPointing(stSet := stSet, sTerm => sTerm);
+eResult := pTel^.ResetPointing();
+AssertTrue(eResult = BROTLib.E_PointingReject.none, 'reset');
+stNow := fbModelReset.TermSet;
+AssertEquals_LREAL(Expected := 0.2, Actual := stNow.aTerms[2].fValue, Delta := 1.0E-9, Message := 'default');
+AssertEquals_STRING(Expected := 'default', Actual := pTel^.Source(), Message := 'source');
+AssertFalse(pTel^.Stored(), 'forgotten');
+AssertEquals_UDINT(Expected := 2, Actual := fbWriterReset.nRequests, Message := 'writes asked for');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pointing_Is_Published" Id="{cb098bda-5514-47b2-9103-3f80fe1bf12e}">
+      <Declaration><![CDATA[// TYPE, ID, SOURCE and the nine terms with the static telemetry.
+METHOD PRIVATE Pointing_Is_Published
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	stSet		: BROTLib.ST_PointingTermSet;
+	stNow		: BROTLib.ST_PointingTermSet;
+	sTerm		: STRING(15);
+	eResult		: BROTLib.E_PointingReject;
+	pComm	: POINTER TO FB_RecordingComm;
+	n	: INT;
+	nFields	: INT;
+	itfComm	: BROTLib.I_Comm;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Pointing_Is_Published');
+pComm := __NEW(FB_RecordingComm);
+IF pComm = 0 THEN
+	AssertTrue(FALSE, 'no memory');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+itfComm := pComm^;
+pTel := __NEW(FB_MonetTelescopeProbe(comm := itfComm));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPointing := fbModelPublish;
+pTel^.ipPersistentWriter := fbWriterPublish;
+pTel^._PublishStaticTelemetry();
+FOR n := 1 TO pComm^.nCount DO
+	IF FIND(pComm^.aTopic[n], 'POINTING.MODEL.') = 1 THEN
+		nFields := nFields + 1;
+	END_IF
+END_FOR
+AssertEquals_INT(Expected := 12, Actual := nFields, Message := 'pointing fields');
+__DELETE(pTel);
+__DELETE(pComm);
 TEST_FINISHED();
 ]]></ST>
       </Implementation>
