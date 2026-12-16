@@ -3,6 +3,7 @@
   <POU Name="FB_MonetTelescopeProbe" Id="{4e8a1c52-6b3d-4f07-a9c1-5d2e7b903f48}" SpecialFunc="None">
     <Declaration><![CDATA[// Test seam (#177): the real FB_MonetTelescopeControl as the I_AltAzTelescope the pendant nudges, never scanned. The
 // offsets are its real properties; READY_STATE is set directly (1.0 = online).
+{attribute 'enable_dynamic_creation'}
 FUNCTION_BLOCK FB_MonetTelescopeProbe EXTENDS MONETcommon.FB_MonetTelescopeControl
 VAR
 END_VAR
@@ -18,6 +19,89 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[fReadyState := fReady;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetBusy" Id="{5b5cc424-f215-470f-adbf-a63917e9d4e4}">
+      <Declaration><![CDATA[// 1 goto, 2 slew, 3 track, 4 gohome, 5 park, 6 power-on, 7 stop; 0 none
+METHOD SetBusy
+VAR_INPUT
+	nWhat	: INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bGotoActive := nWhat = 1;
+bSlewActive := nWhat = 2;
+bTrackActive := nWhat = 3;
+bGoHomeActive := nWhat = 4;
+bParkActive := nWhat = 5;
+bPowerActive := nWhat = 6;
+bStopActive := nWhat = 7;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetOffsets" Id="{83b66959-efac-4dfe-b034-5bce7b0c4994}">
+      <Declaration><![CDATA[METHOD SetOffsets
+VAR_INPUT
+	fValue	: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[fElevationOffset := fValue;
+fAzimuthOffset := fValue;
+fDerotatorOffset := fValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Offsets" Id="{c031a16e-92c1-440c-98b5-bd7b2d393330}">
+      <Declaration><![CDATA[METHOD Offsets
+VAR_OUTPUT
+	fElevationValue	: LREAL;
+	fAzimuthValue	: LREAL;
+	fDerotatorValue	: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[fElevationValue := fElevationOffset;
+fAzimuthValue := fAzimuthOffset;
+fDerotatorValue := fDerotatorOffset;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Store" Id="{5ecb3543-6cd5-42a6-99f2-1c3ebe184fe5}">
+      <Declaration><![CDATA[// as if restored from the persistent data
+METHOD Store
+VAR_IN_OUT CONSTANT
+	stSet	: BROTLib.ST_PointingTermSet;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stPointingStored := stSet;
+bPointingStored := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Restore" Id="{e034a07f-3cf8-497f-8a58-19fcbdbb96e3}">
+      <Declaration><![CDATA[METHOD Restore
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_RestorePointing();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Stored" Id="{816bbd58-dbd1-4837-86eb-8df151ef4783}">
+      <Declaration><![CDATA[METHOD Stored : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Stored := bPointingStored;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Source" Id="{ea6b3b5d-dad3-467e-a89c-e6ef3934f0df}">
+      <Declaration><![CDATA[METHOD Source : STRING(7)
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Source := sPointingSource;
+]]></ST>
       </Implementation>
     </Method>
   </POU>
