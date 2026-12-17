@@ -9,6 +9,7 @@ VAR
 	fbBrakeMustCloseTests	: F_BrakeMustClose_Tests;
 	fbWakeShakeErrorExemptTests	: F_WakeShakeErrorExempt_Tests;
 	fbWakeShakeWindowTests	: F_WakeShakeWindow_Tests;
+	fbRoofGuardTests	: FB_MonetRoofGuard_Tests;
 	fbCloseRoofCauseTests	: F_CloseRoofCause_Tests;
 	fbFocusManualHomeTests	: FB_FocusManualHome_Tests;
 	fbFocusTargetFollowsActualTests	: F_FocusTargetFollowsActual_Tests;

@@ -19,7 +19,7 @@
     <Company>IAG</Company>
     <Released>false</Released>
     <Title>MONETcommon</Title>
-    <ProjectVersion>0.35.0</ProjectVersion>
+    <ProjectVersion>0.36.0</ProjectVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="E_CommandDecision.TcDUT">
@@ -113,6 +113,9 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="F_CloseRoofCause.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_MonetRoofGuard.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="F_WakeShakeErrorExempt.TcPOU">

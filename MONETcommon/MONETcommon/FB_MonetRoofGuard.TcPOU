@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_MonetRoofGuard" Id="{d69a8644-2ebd-4697-99fa-98b651175da6}" SpecialFunc="None">
+    <Declaration><![CDATA[// The roof as the MQTT command layer sees it (BROTLib FB_Comm_MQTT_Influx Roof := ...): forwards everything to iRoof, but refuses
+// Open() with a reason in the log while the roof close request is active. The site MAIN holds the roof closed while it is
+// (FB_MonetTelescopeControl.bCloseRoofRequest, #24 D9), so an open would be undone in the next scan with nothing said: MONET/N
+// 2026-12-17, dome_open from pyobs failed silently until a reset. Close, Stop and Reset are never refused.
+// Call it every scan with the request (the same condition as the MAIN's Close()) and its causes; MAIN's own calls (watchdogs,
+// close on error) go to the roof itself, not through this block.
+FUNCTION_BLOCK FB_MonetRoofGuard IMPLEMENTS I_Roof
+VAR_INPUT
+	iRoof			: I_Roof;	// the roof
+	bCloseRequested	: BOOL;				// the roof is being held closed
+	sCause			: STRING(127);		// why (FB_MonetTelescopeControl.sCloseRoofCause)
+END_VAR
+VAR_OUTPUT
+	nRefused		: UDINT;			// open requests refused since the start
+END_VAR
+VAR
+	fbComm			: I_Comm;
+	sMessage		: STRING(255);
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[;]]></ST>
+    </Implementation>
+    <Method Name="FB_Init" Id="{9cecf96a-1839-4217-b95f-ea4e96dd146c}">
+      <Declaration><![CDATA[METHOD FB_Init : BOOL
+VAR_INPUT
+	bInitRetains	: BOOL;
+	bInCopyCode		: BOOL;
+	comm			: I_Comm;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[THIS^.fbComm := comm;]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Open" Id="{1ea4c75a-4cf2-4bdf-ab64-a8217e3df2b4}">
+      <Declaration><![CDATA[METHOD Open : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF iRoof = 0 THEN
+	RETURN;
+END_IF
+IF bCloseRequested THEN
+	nRefused := nRefused + 1;
+	sMessage := 'MQTT dome_open refused: roof close requested, send reset once the cause is gone';
+	IF LEN(sCause) > 0 THEN
+		sMessage := CONCAT(CONCAT(sMessage, ' (cause: '), CONCAT(sCause, ')'));
+	END_IF
+	ADSLOGSTR(ADSLOG_MSGTYPE_WARN OR ADSLOG_MSGTYPE_LOG, '%s', sMessage);
+	IF fbComm <> 0 THEN
+		fbComm.PublishLog(level := 'WARNING', message := sMessage);
+	END_IF
+	RETURN;
+END_IF
+Open := iRoof.Open();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Close" Id="{dfd36778-883f-4a6a-9e66-08860bd1ca0b}">
+      <Declaration><![CDATA[METHOD Close : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF iRoof <> 0 THEN
+	Close := iRoof.Close();
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Stop" Id="{bc72b137-1f51-4592-b3d2-d33f0f0ade9b}">
+      <Declaration><![CDATA[METHOD Stop : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF iRoof <> 0 THEN
+	Stop := iRoof.Stop();
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Reset" Id="{7d7c958b-3263-4178-b412-4dd9b5b928bf}">
+      <Declaration><![CDATA[METHOD Reset : BOOL
+VAR_INPUT
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF iRoof <> 0 THEN
+	Reset := iRoof.Reset();
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="State" Id="{212b7369-be9e-4908-99d4-5a265b89ddb0}">
+      <Declaration><![CDATA[PROPERTY State : E_RoofState]]></Declaration>
+      <Get Name="Get" Id="{193d8c65-ecc6-45ef-a2bc-5f230971e87a}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[IF iRoof <> 0 THEN
+	State := iRoof.State;
+ELSE
+	State := E_RoofState.unknown;
+END_IF]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+  </POU>
+</TcPlcObject>
