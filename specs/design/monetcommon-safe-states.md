@@ -86,13 +86,17 @@ error, axis error (Az/El/Der) and cabinet over-temperature, plus the MQTT watchd
     `SuspendAutomatic` does not run it: in manual the output keeps the value of the last automatic scan (the `MAIN` gate
     below ignores it there); a cause that appears in manual and is still active on the return sets it in the first
     automatic scan, one that comes and goes during manual is not seen.
-  - **PLC start (plan 8.7, chosen for PR 1):** no arming. `bCloseRoofCauseLast` starts FALSE, so a cause already present
-    at the start (E-stop pressed, no phase) sets the request in the first automatic scan, and it needs a `reset=1` once
-    the cause is gone. Conservative (closing is the safe direction) and the simplest; the on-site check of PR 2 decides
-    whether that is a nuisance. To arm only after the start, initialise `bCloseRoofCauseLast` with TRUE (then a cause
-    present at the start does not set it until it goes and comes back; with several causes an arming would rather need
-    per-cause edges or an arming after the first scan without a cause).
-  - Not logged (no event): a signal only, watched by ADS on site.
+  - **PLC start (plan 8.7, changed 2026-12-17):** armed by the first automatic scan without a cause. PR 1 chose "no arming"
+    (`bCloseRoofCauseLast` FALSE at the start, so a cause already present set the request) and left the on-site check to decide
+    whether that is a nuisance: on MONET/N it was, after every activation of the PLC the request was latched and every
+    `dome_open` was undone until someone sent `reset=1`. Now `bCloseRoofArmed` is set by the first scan in which no cause is
+    active; until then a cause only logs a warning that names it (`Roof close request not set: cause present since the PLC
+    start`) and a hint when it is gone. After the arming a cause latches as before. The trade-off: a cause that is already
+    there at the start (E-stop still pressed, no phase) does not set the request until it has gone and comes back, and a
+    reboot after a real power loss does not close the roof by itself. With several causes the arming waits for the first scan
+    with none.
+  - Logged: an ERROR with the causes when it latches (`F_CloseRoofCause`, `sCloseRoofCause`), a HINT when a reset clears
+    it; published as `electronics/base` `CloseRoofRequest` and `CloseRoofCause`.
 - **`MAIN` (per site, proposed):** a new `bRoofCloseOnErrorEnable : BOOL := TRUE` (switch for test runs) and, after the
   `MqttWatchdog` call, `IF bRoofCloseOnErrorEnable AND eTelescopeMode = E_TelescopeMode.automatic AND
   TelescopeControl.bCloseRoofRequest THEN RoofControl.Close(); END_IF` (every scan while requested, like the watchdog).
