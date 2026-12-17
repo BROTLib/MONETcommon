@@ -34,6 +34,7 @@ Roof_Request_On_Estop();
 Roof_Request_On_Safety_Error();
 Roof_Request_On_Power_Failure();
 No_Roof_Request_On_Focus_Error();
+Roof_Request_Is_Armed_After_The_Start();
 ]]></ST>
     </Implementation>
     <Method Name="Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place" Id="{f533c953-e643-4316-8d3d-4e35919c0034}">
@@ -170,6 +171,8 @@ CASE nStep OF
 		F_Note(bFailed := NOT (rig.fbTel.bError AND rig.fbTel.ReadyState = -1.0), sText := CONCAT(sTest, 'the error stays, READY_STATE -1.0'));
 		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the roof close is requested');
 		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the roof close is requested'));
+		AssertTrue(Condition := FIND(rig.fbTel.sCloseRoofCause, 'hydraulics error') > 0, Message := 'the request names the hydraulics error');
+		F_Note(bFailed := NOT (FIND(rig.fbTel.sCloseRoofCause, 'hydraulics error') > 0), sText := CONCAT(sTest, 'the request names the hydraulics error'));
 		nStep := 99;
 		TEST_FINISHED();
 	ELSIF nCycles > 800 THEN
@@ -812,6 +815,8 @@ CASE nStep OF
 		F_Note(bFailed := (bSawStop), sText := CONCAT(sTest, 'no stop at all'));
 		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the roof request stays latched');
 		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the roof request stays latched'));
+		AssertTrue(Condition := FIND(rig.fbTel.sCloseRoofCause, 'E-stop') > 0, Message := 'the request names the E-stop');
+		F_Note(bFailed := NOT (FIND(rig.fbTel.sCloseRoofCause, 'E-stop') > 0), sText := CONCAT(sTest, 'the request names the E-stop'));
 		rig.fbTel.Reset();
 		nStep := 70;
 		nCycles := 0;
@@ -825,6 +830,8 @@ CASE nStep OF
 	IF nCycles >= 10 THEN
 		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the reset after the release clears the roof request');
 		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the reset after the release clears the roof request'));
+		AssertTrue(Condition := LEN(rig.fbTel.sCloseRoofCause) = 0, Message := 'the cause is empty again');
+		F_Note(bFailed := NOT (LEN(rig.fbTel.sCloseRoofCause) = 0), sText := CONCAT(sTest, 'the cause is empty again'));
 		rig.fbTel.Init();
 		nStep := 80;
 		nCycles := 0;
@@ -2305,6 +2312,80 @@ IF nCycles >= 3 THEN
 		F_Note(bFailed := NOT (rig.fbTel.bError), sText := CONCAT(sTest, 'the focus error is a telescope error'));
 		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'no request for a focus error');
 		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'no request for a focus error'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Roof_Request_Is_Armed_After_The_Start" Id="{e9c134ea-52ff-48c2-b483-124a8543d2b9}">
+      <Declaration><![CDATA[// A cause that is active from the PLC start (here: bMainReady FALSE in every scan, the phase monitor is not settled yet) does not
+// latch bCloseRoofRequest: after every activation of the PLC the roof would otherwise be held closed against all open commands
+// until a reset (MONET/N 2026-12-17). The request is armed by the first scan without a cause; a cause after that latches as before.
+METHOD PRIVATE Roof_Request_Is_Armed_After_The_Start
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Roof_Request_Is_Armed_After_The_Start');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 21 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_Is_Armed_After_The_Start: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+	rig.SetMainReady(FALSE);	// the cause is there before the first scan
+END_IF
+sTest := 'Roof_Request_Is_Armed_After_The_Start: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// one step every 3 scans: the cause or the reset of the step before has been scanned
+IF nCycles >= 3 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'a cause from the start does not set the request');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'a cause from the start does not set the request'));
+		AssertTrue(Condition := LEN(rig.fbTel.sCloseRoofCause) = 0, Message := 'no cause is held');
+		F_Note(bFailed := NOT (LEN(rig.fbTel.sCloseRoofCause) = 0), sText := CONCAT(sTest, 'no cause is held'));
+		rig.SetMainReady(TRUE);
+		nStep := 10;
+	10:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the request stays clear when the cause is gone');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the request stays clear when the cause is gone'));
+		rig.SetMainReady(FALSE);
+		nStep := 20;
+	20:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the cause after the arming sets the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the cause after the arming sets the request'));
+		AssertTrue(Condition := FIND(rig.fbTel.sCloseRoofCause, 'mains not ready') > 0, Message := 'the request names the mains');
+		F_Note(bFailed := NOT (FIND(rig.fbTel.sCloseRoofCause, 'mains not ready') > 0), sText := CONCAT(sTest, 'the request names the mains'));
 		nStep := 99;
 		TEST_FINISHED();
 	END_CASE
