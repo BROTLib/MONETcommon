@@ -115,6 +115,9 @@
     <Compile Include="F_CloseRoofCause.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="FB_MonetRoofGuard.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="F_WakeShakeErrorExempt.TcPOU">
       <SubType>Code</SubType>
     </Compile>
