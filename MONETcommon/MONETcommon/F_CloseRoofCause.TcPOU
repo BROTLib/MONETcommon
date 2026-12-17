@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="F_CloseRoofCause" Id="{58c4566b-7b9e-4c46-ae10-d0bf59b08aa7}" SpecialFunc="None">
+    <Declaration><![CDATA[// Names the causes of the roof close request (FB_MonetTelescopeControl.bCloseRoofRequest, #24 D9) for the log and the
+// telemetry, so nobody has to read the PLC to learn why the roof is held closed. The causes are the same as in the
+// request: the serious error classes, E-stop, safety error and the mains. Comma separated, in this order; empty when
+// no cause is active.
+FUNCTION F_CloseRoofCause : STRING(127)
+VAR_INPUT
+	bElevationError		: BOOL;
+	bAzimuthError		: BOOL;
+	bDerotatorError		: BOOL;
+	bHydraulicsError		: BOOL;
+	bEstop		: BOOL;
+	bSafetyError		: BOOL;
+	bMainNotReady		: BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[F_CloseRoofCause := '';
+IF bElevationError THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'elevation error');
+END_IF
+IF bAzimuthError THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'azimuth error');
+END_IF
+IF bDerotatorError THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'derotator error');
+END_IF
+IF bHydraulicsError THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'hydraulics error');
+END_IF
+IF bEstop THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'E-stop');
+END_IF
+IF bSafetyError THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'safety error');
+END_IF
+IF bMainNotReady THEN
+	IF LEN(F_CloseRoofCause) > 0 THEN
+		F_CloseRoofCause := CONCAT(F_CloseRoofCause, ', ');
+	END_IF
+	F_CloseRoofCause := CONCAT(F_CloseRoofCause, 'mains not ready');
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
