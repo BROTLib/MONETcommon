@@ -121,6 +121,30 @@
     <Compile Include="FB_MonetTelescopeControl.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="ST_UpsReading.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_BerWriter.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="F_BerNext.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_UpsSnmpCodec.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_MonetUpsMonitor.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_UpsShutdownRule.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="F_UpsParkRequest.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_MonetUpsWatchdog.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Global_Version.TcGVL">
       <SubType>Code</SubType>
       <LinkAlways>true</LinkAlways>
@@ -159,6 +183,10 @@
     <PlaceholderReference Include="Tc2_System">
       <DefaultResolution>Tc2_System, * (Beckhoff Automation GmbH)</DefaultResolution>
       <Namespace>Tc2_System</Namespace>
+    </PlaceholderReference>
+    <PlaceholderReference Include="Tc2_TcpIp">
+      <DefaultResolution>Tc2_TcpIp, * (Beckhoff Automation GmbH)</DefaultResolution>
+      <Namespace>Tc2_TcpIp</Namespace>
     </PlaceholderReference>
     <PlaceholderReference Include="Tc2_Utilities">
       <DefaultResolution>Tc2_Utilities, * (Beckhoff Automation GmbH)</DefaultResolution>

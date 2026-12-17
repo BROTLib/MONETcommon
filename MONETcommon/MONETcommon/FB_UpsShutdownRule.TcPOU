@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_UpsShutdownRule" Id="{e8504322-619e-41a0-93e8-33c4b3677e03}" SpecialFunc="None">
+    <Declaration><![CDATA[// Decides from the UPS readings whether the telescope has to be secured. No I/O.
+// TRUE after tGrace on battery, or at once on battery with less than nMinRuntimeMin left. Without a valid reading
+// the last known supply stands: a UPS that cannot be reached alone never triggers, one last seen on battery does.
+// FALSE again only after valid readings on mains for tRelease, whatever the runtime estimate says meanwhile.
+FUNCTION_BLOCK FB_UpsShutdownRule
+VAR_INPUT
+	bValid			: BOOL;
+	bOnBattery		: BOOL;
+	nRuntimeMin		: UDINT;
+	tGrace			: TIME := T#60S;
+	tRelease		: TIME := T#60S;
+	nMinRuntimeMin	: UDINT := 15;		// 0 = no runtime limit
+END_VAR
+VAR_OUTPUT
+	bTriggered		: BOOL;
+END_VAR
+VAR
+	bBattery		: BOOL;				// supply of the last valid reading
+	tonGrace		: TON;
+	tonMains		: TON;
+END_VAR]]>
+</Declaration>
+    <Implementation>
+      <ST><![CDATA[IF bValid THEN
+	bBattery := bOnBattery;
+END_IF
+tonGrace(IN := bBattery, PT := tGrace);
+tonMains(IN := bTriggered AND bValid AND NOT bOnBattery, PT := tRelease);
+IF tonGrace.Q OR (bValid AND bOnBattery AND nRuntimeMin < nMinRuntimeMin) THEN
+	bTriggered := TRUE;
+ELSIF tonMains.Q THEN
+	bTriggered := FALSE;
+END_IF]]>
+</ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

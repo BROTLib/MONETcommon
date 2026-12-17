@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="F_BerNext" Id="{57ad4497-0708-4e1c-889f-68987ba60a9f}" SpecialFunc="None">
+    <Declaration><![CDATA[// Reads the header of the BER element at nPos of a buffer that ends before nEnd. On success nStart/nLen give its
+// content and nPos is moved behind the element. FALSE (nPos unchanged) if it does not fit into the buffer.
+FUNCTION F_BerNext : BOOL
+VAR_INPUT
+	pBuf	: POINTER TO BYTE;
+	nEnd	: UINT;
+END_VAR
+VAR_IN_OUT
+	nPos	: UINT;
+END_VAR
+VAR_OUTPUT
+	nTag	: BYTE;
+	nStart	: UINT;
+	nLen	: UINT;
+END_VAR
+VAR
+	i		: UINT;
+	nCount	: UINT;
+	nValue	: UDINT;
+END_VAR]]>
+</Declaration>
+    <Implementation>
+      <ST><![CDATA[F_BerNext := FALSE;
+IF UINT_TO_UDINT(nPos) + 2 > nEnd THEN
+	RETURN;
+END_IF
+nTag := pBuf[nPos];
+nValue := BYTE_TO_UDINT(pBuf[nPos + 1]);
+i := nPos + 2;
+IF nValue >= 128 THEN
+	nCount := UDINT_TO_UINT(nValue) - 128;
+	IF nCount = 0 OR nCount > 2 OR UINT_TO_UDINT(i) + nCount > nEnd THEN
+		RETURN;
+	END_IF
+	nValue := 0;
+	WHILE nCount > 0 DO
+		nValue := nValue * 256 + BYTE_TO_UDINT(pBuf[i]);
+		i := i + 1;
+		nCount := nCount - 1;
+	END_WHILE
+END_IF
+IF UINT_TO_UDINT(i) + nValue > nEnd THEN
+	RETURN;
+END_IF
+nStart := i;
+nLen := UDINT_TO_UINT(nValue);
+nPos := i + nLen;
+F_BerNext := TRUE;]]>
+</ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
