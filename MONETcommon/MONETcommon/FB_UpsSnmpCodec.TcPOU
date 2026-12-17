@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_UpsSnmpCodec" Id="{0fcc2d59-cea8-414b-89e1-238be62a87a6}" SpecialFunc="None">
+    <Declaration><![CDATA[// SNMPv3 noAuthNoPriv messages for the four values of an APC UPS (PowerNet-MIB), without any I/O.
+// A request with an empty engine ID is the engine discovery; the agent answers it with a Report that carries its ID.
+// Engine boots and time are sent as 0: without authentication the agent does not check the time window.
+FUNCTION_BLOCK FB_UpsSnmpCodec
+VAR CONSTANT
+	// 1.3.6.1.4.1.318.1.1.1 (APC PowerNet-MIB, upsSystem...)
+	cPrefix		: ARRAY[0..9] OF BYTE := [16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01];
+	// .4.1.1.0 output status, .2.2.3.0 runtime left, .2.3.1.0 capacity, .2.1.2.0 time on battery
+	cSuffix		: ARRAY[0..15] OF BYTE := [16#04, 16#01, 16#01, 16#00,  16#02, 16#02, 16#03, 16#00,
+											16#02, 16#03, 16#01, 16#00,  16#02, 16#01, 16#02, 16#00];
+END_VAR
+VAR
+	fbWriter	: FB_BerWriter;
+END_VAR]]>
+</Declaration>
+    <Implementation>
+      <ST><![CDATA[]]>
+</ST>
+    </Implementation>
+    <Method Name="BuildRequest" Id="{31937230-d8e8-4b6b-9d1e-ac7e76dec981}">
+      <Declaration><![CDATA[// TRUE if the request is ready in pRequest/nRequestLen
+METHOD BuildRequest : BOOL
+VAR_INPUT
+	sUser		: STRING(32);
+	stEngine	: ST_UpsReading;	// nEngineLen/aEngine of an earlier reply; nEngineLen 0 = discovery
+	nMsgId		: UDINT;
+END_VAR
+VAR
+	bDiscovery	: BOOL;
+	nMessage	: UINT;
+	nScoped		: UINT;
+	nPdu		: UINT;
+	nBinds		: UINT;
+	nBind		: UINT;
+	nMark		: UINT;
+	nUsm		: UINT;
+	aOid		: ARRAY[0..13] OF BYTE;
+	i			: INT;		// signed: the loop counts down to 0
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[bDiscovery := stEngine.nEngineLen = 0;
+fbWriter.Reset();
+nMessage := fbWriter.Mark;
+
+// scopedPDU
+nScoped := fbWriter.Mark;
+nPdu := fbWriter.Mark;
+nBinds := fbWriter.Mark;
+IF NOT bDiscovery THEN
+	MEMCPY(ADR(aOid), ADR(cPrefix), 10);
+	FOR i := 3 TO 0 BY -1 DO
+		MEMCPY(ADR(aOid[10]), ADR(cSuffix[i * 4]), 4);
+		nBind := fbWriter.Mark;
+		nMark := fbWriter.Mark;
+		fbWriter.Wrap(16#05, nMark);			// value: NULL
+		nMark := fbWriter.Mark;
+		fbWriter.Bytes(ADR(aOid), 14);
+		fbWriter.Wrap(16#06, nMark);
+		fbWriter.Wrap(16#30, nBind);
+	END_FOR
+END_IF
+fbWriter.Wrap(16#30, nBinds);
+fbWriter.PutInt(0);		// error index
+fbWriter.PutInt(0);		// error status
+fbWriter.PutInt(nMsgId);	// request ID
+fbWriter.Wrap(16#A0, nPdu);						// GetRequest
+nMark := fbWriter.Mark;
+fbWriter.Wrap(16#04, nMark);					// context name
+nMark := fbWriter.Mark;
+fbWriter.Bytes(ADR(stEngine.aEngine), stEngine.nEngineLen);
+fbWriter.Wrap(16#04, nMark);					// context engine ID
+fbWriter.Wrap(16#30, nScoped);
+
+// user security model parameters, as an OCTET STRING
+nUsm := fbWriter.Mark;
+nMark := fbWriter.Mark;
+fbWriter.Wrap(16#04, nMark);					// privacy parameters
+nMark := fbWriter.Mark;
+fbWriter.Wrap(16#04, nMark);					// authentication parameters
+nMark := fbWriter.Mark;
+IF NOT bDiscovery THEN
+	fbWriter.Bytes(ADR(sUser), INT_TO_UINT(LEN(sUser)));
+END_IF
+fbWriter.Wrap(16#04, nMark);
+fbWriter.PutInt(0);								// engine time
+fbWriter.PutInt(0);								// engine boots
+nMark := fbWriter.Mark;
+fbWriter.Bytes(ADR(stEngine.aEngine), stEngine.nEngineLen);
+fbWriter.Wrap(16#04, nMark);
+fbWriter.Wrap(16#30, nUsm);
+fbWriter.Wrap(16#04, nUsm);
+
+// header
+nMark := fbWriter.Mark;
+fbWriter.PutInt(3);								// security model: USM
+fbWriter.Put(16#04);							// flags 04 01 04 (reportable, no auth, no priv), back to front
+fbWriter.Put(16#01);
+fbWriter.Put(16#04);
+fbWriter.PutInt(65507);							// max message size
+fbWriter.PutInt(nMsgId);
+fbWriter.Wrap(16#30, nMark);
+
+fbWriter.PutInt(3);								// version
+fbWriter.Wrap(16#30, nMessage);
+BuildRequest := fbWriter.Length > 0;]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Parse" Id="{c23b2e94-59bc-4389-a482-47993cf43e1f}">
+      <Declaration><![CDATA[// TRUE if pMsg is a well-formed reply to the request nMsgId
+METHOD Parse : BOOL
+VAR_INPUT
+	pMsg		: POINTER TO BYTE;
+	nLen		: UINT;
+	nMsgId		: UDINT;
+END_VAR
+VAR_OUTPUT
+	stReading	: ST_UpsReading;
+END_VAR
+VAR
+	stEmpty		: ST_UpsReading;
+	nPos, nEnd	: UINT;
+	nSub, nSubEnd	: UINT;
+	nVb, nVbEnd	: UINT;
+	nOne, nOneEnd	: UINT;
+	nTag		: BYTE;
+	nStart, nSize	: UINT;
+	nEngine		: UINT;
+	nName, nNameLen	: UINT;
+	nValue		: UDINT;
+	i, k		: UINT;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[stReading := stEmpty;
+Parse := FALSE;
+
+// message
+nPos := 0;
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nLen, nPos := nPos, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#30 THEN
+	RETURN;
+END_IF
+nPos := nStart;
+nEnd := nStart + nSize;
+// version
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nEnd, nPos := nPos, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#02 THEN
+	RETURN;
+END_IF
+// header: message ID
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nEnd, nPos := nPos, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#30 THEN
+	RETURN;
+END_IF
+nSub := nStart;
+nSubEnd := nStart + nSize;
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#02 OR_ELSE nSize > 5 THEN
+	RETURN;
+END_IF
+nValue := 0;
+i := 0;
+WHILE i < nSize DO
+	nValue := nValue * 256 + BYTE_TO_UDINT(pMsg[nStart + i]);
+	i := i + 1;
+END_WHILE
+IF nValue <> nMsgId THEN
+	RETURN;
+END_IF
+// security parameters: OCTET STRING { SEQUENCE { engine ID, ... } }
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nEnd, nPos := nPos, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#04 THEN
+	RETURN;
+END_IF
+nSub := nStart;
+nSubEnd := nStart + nSize;
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#30 THEN
+	RETURN;
+END_IF
+nSub := nStart;
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#04 OR_ELSE nSize > 32 THEN
+	RETURN;
+END_IF
+nEngine := nSize;
+IF nEngine > 0 THEN
+	MEMCPY(ADR(stReading.aEngine), ADR(pMsg[nStart]), nEngine);
+END_IF
+stReading.nEngineLen := nEngine;
+// scopedPDU { context engine ID, context name, PDU }
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nEnd, nPos := nPos, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#30 THEN
+	RETURN;
+END_IF
+nSub := nStart;
+nSubEnd := nStart + nSize;
+FOR k := 1 TO 3 DO
+	IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) THEN
+		RETURN;
+	END_IF
+END_FOR
+IF nTag = 16#A8 THEN
+	stReading.bReport := TRUE;
+	Parse := TRUE;
+	RETURN;
+END_IF
+IF nTag <> 16#A2 THEN
+	RETURN;
+END_IF
+// PDU { request ID, error status, error index, varbinds }
+nSub := nStart;
+nSubEnd := nStart + nSize;
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) THEN
+	RETURN;
+END_IF
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nSize <> 1 OR_ELSE pMsg[nStart] <> 0 THEN
+	RETURN;
+END_IF
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) THEN
+	RETURN;
+END_IF
+IF NOT F_BerNext(pBuf := pMsg, nEnd := nSubEnd, nPos := nSub, nTag => nTag, nStart => nStart, nLen => nSize) OR_ELSE nTag <> 16#30 THEN
+	RETURN;
+END_IF
+nVb := nStart;
+nVbEnd := nStart + nSize;
+WHILE F_BerNext(pBuf := pMsg, nEnd := nVbEnd, nPos := nVb, nTag => nTag, nStart => nStart, nLen => nSize) DO
+	nOne := nStart;
+	nOneEnd := nStart + nSize;
+	IF NOT F_BerNext(pBuf := pMsg, nEnd := nOneEnd, nPos := nOne, nTag => nTag, nStart => nName, nLen => nNameLen) THEN
+		RETURN;
+	END_IF
+	IF nTag <> 16#06 OR nNameLen <> 14 THEN
+		CONTINUE;
+	END_IF
+	IF MEMCMP(ADR(pMsg[nName]), ADR(cPrefix), 10) <> 0 THEN
+		CONTINUE;
+	END_IF
+	IF NOT F_BerNext(pBuf := pMsg, nEnd := nOneEnd, nPos := nOne, nTag => nTag, nStart => nStart, nLen => nSize) THEN
+		RETURN;
+	END_IF
+	// INTEGER, Gauge32 or TimeTicks; noSuchObject and the like are left out
+	IF (nTag <> 16#02 AND nTag <> 16#42 AND nTag <> 16#43) OR nSize = 0 OR nSize > 5 THEN
+		CONTINUE;
+	END_IF
+	nValue := 0;
+	i := 0;
+	WHILE i < nSize DO
+		nValue := nValue * 256 + BYTE_TO_UDINT(pMsg[nStart + i]);
+		i := i + 1;
+	END_WHILE
+	IF MEMCMP(ADR(pMsg[nName + 10]), ADR(cSuffix[0]), 4) = 0 THEN
+		stReading.bHasStatus := TRUE;
+		stReading.nOutputStatus := nValue;
+	ELSIF MEMCMP(ADR(pMsg[nName + 10]), ADR(cSuffix[4]), 4) = 0 THEN
+		stReading.bHasRuntime := TRUE;
+		stReading.nRuntimeTicks := nValue;
+	ELSIF MEMCMP(ADR(pMsg[nName + 10]), ADR(cSuffix[8]), 4) = 0 THEN
+		stReading.bHasCapacity := TRUE;
+		stReading.nCapacity := nValue;
+	ELSIF MEMCMP(ADR(pMsg[nName + 10]), ADR(cSuffix[12]), 4) = 0 THEN
+		stReading.nTimeOnBattery := nValue;
+	END_IF
+END_WHILE
+stReading.bResponse := TRUE;
+Parse := TRUE;]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Property Name="RequestData" Id="{cffb8830-199f-4948-ab6c-8a780bb1dc8a}">
+      <Declaration><![CDATA[PROPERTY RequestData : POINTER TO BYTE]]>
+</Declaration>
+      <Get Name="Get" Id="{03815040-b9c7-48c6-8083-d14a6d0f4c15}">
+        <Declaration><![CDATA[VAR
+END_VAR]]>
+</Declaration>
+        <Implementation>
+          <ST><![CDATA[RequestData := fbWriter.Data;]]>
+</ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="RequestLength" Id="{8cc15dc0-1c9c-4378-a774-1aead77360d9}">
+      <Declaration><![CDATA[PROPERTY RequestLength : UINT]]>
+</Declaration>
+      <Get Name="Get" Id="{a1258310-d6c0-4f6c-9359-03847eec2edf}">
+        <Declaration><![CDATA[VAR
+END_VAR]]>
+</Declaration>
+        <Implementation>
+          <ST><![CDATA[RequestLength := fbWriter.Length;]]>
+</ST>
+        </Implementation>
+      </Get>
+    </Property>
+  </POU>
+</TcPlcObject>

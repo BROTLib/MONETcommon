@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <DUT Name="ST_UpsReading" Id="{f9bf2188-05cc-4925-9ccd-3fd191b39eda}">
+    <Declaration><![CDATA[// One SNMPv3 reply of the UPS, as decoded by FB_UpsSnmpCodec
+TYPE ST_UpsReading :
+STRUCT
+	bReport			: BOOL;		// the agent sent a Report (engine discovery, unknown user or engine), no values
+	bResponse		: BOOL;		// GetResponse with error status 0
+	nEngineLen		: UINT;		// authoritative engine ID of the agent, 0 = none in the reply
+	aEngine			: ARRAY[0..31] OF BYTE;
+	bHasStatus		: BOOL;
+	nOutputStatus	: UDINT;	// upsBasicOutputStatus: 2 = online, 3 = on battery
+	bHasRuntime		: BOOL;
+	nRuntimeTicks	: UDINT;	// upsAdvBatteryRunTimeRemaining in 1/100 s
+	bHasCapacity	: BOOL;
+	nCapacity		: UDINT;	// upsHighPrecBatteryCapacity in 0.1 %
+	nTimeOnBattery	: UDINT;	// upsBasicBatteryTimeOnBattery in 1/100 s, 0 if on mains or not sent
+END_STRUCT
+END_TYPE]]>
+</Declaration>
+  </DUT>
+</TcPlcObject>

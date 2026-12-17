@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_MonetUpsMonitor" Id="{eab23797-c63b-4872-a428-d8a41db82eee}" SpecialFunc="None">
+    <Declaration><![CDATA[// Polls an APC UPS over SNMPv3 noAuthNoPriv (UDP, TF6310) and reports whether it runs on battery.
+// Read-only: it only sends GetRequests. Call it in every scan; FB_MonetUpsWatchdog acts on the outputs.
+// The PLC's controller needs the TF6310 TCP/IP server and a network route to the UPS.
+FUNCTION_BLOCK FB_MonetUpsMonitor
+VAR_INPUT
+	sHost			: STRING(15);				// IPv4 address of the UPS; empty = off
+	nPort			: UDINT := 161;
+	sUser			: STRING(32);				// SNMPv3 security name
+	nLocalPort		: UDINT := 0;				// local UDP port, 0 = chosen by the system
+	tPoll			: TIME := T#5S;
+	tReplyTimeout	: TIME := T#2S;
+	tStale			: TIME := T#30S;			// without a reading for this long the outputs are not valid
+END_VAR
+VAR_OUTPUT
+	bValid			: BOOL;						// a reading of the last tStale
+	bOnBattery		: BOOL;						// last reading; not valid while NOT bValid
+	nRuntimeMin		: UDINT;					// runtime left as estimated by the UPS; only meaningful under load
+	fCapacity		: LREAL;					// battery charge in %
+	nOutputStatus	: UDINT;					// upsBasicOutputStatus: 2 = online, 3 = on battery
+	nErrorId		: UDINT;					// last socket error, 0 = none
+END_VAR
+VAR
+	fbComm			: I_Comm;
+	fbCodec			: FB_UpsSnmpCodec;
+	fbCreate		: FB_SocketUdpCreate;
+	fbClose			: FB_SocketClose;
+	fbSend			: FB_SocketUdpSendTo;
+	fbReceive		: FB_SocketUdpReceiveFrom;
+	hSocket			: T_HSOCKET;
+	bSocket			: BOOL;
+	eStep			: (idle, create, build, send, receive, close) := idle;
+	stEngine		: ST_UpsReading;			// engine ID of the agent
+	stReading		: ST_UpsReading;
+	aRx				: ARRAY[0..511] OF BYTE;
+	nMsgId			: UDINT;
+	tonPoll			: TON;
+	tonReply		: TON;
+	tonStale		: TON;
+	tonTelemetry	: TON;
+	bHaveReading	: BOOL;
+	bNewReading		: BOOL;
+	bValidLog		: FB_EventLog;
+END_VAR]]>
+</Declaration>
+    <Implementation>
+      <ST><![CDATA[bNewReading := FALSE;
+tonReply(IN := eStep = send OR eStep = receive, PT := tReplyTimeout);
+
+CASE eStep OF
+	idle:
+		tonPoll(IN := sHost <> '', PT := tPoll);
+		IF tonPoll.Q THEN
+			tonPoll(IN := FALSE);
+			IF bSocket THEN
+				eStep := build;
+			ELSE
+				fbCreate(bExecute := FALSE);
+				eStep := create;
+			END_IF
+		END_IF
+
+	create:
+		fbCreate(sSrvNetId := '', sLocalHost := '', nLocalPort := nLocalPort, bExecute := TRUE, hSocket => hSocket);
+		IF NOT fbCreate.bBusy THEN
+			IF fbCreate.bError THEN
+				nErrorId := fbCreate.nErrId;
+				eStep := idle;
+			ELSE
+				bSocket := TRUE;
+				eStep := build;
+			END_IF
+		END_IF
+
+	build:
+		nMsgId := (nMsgId MOD 1000000) + 1;
+		fbSend(bExecute := FALSE);
+		IF fbCodec.BuildRequest(sUser := sUser, stEngine := stEngine, nMsgId := nMsgId) THEN
+			eStep := send;
+		ELSE
+			eStep := idle;
+		END_IF
+
+	send:
+		fbSend(sSrvNetId := '', hSocket := hSocket, sRemoteHost := sHost, nRemotePort := nPort,
+			cbLen := UINT_TO_UDINT(fbCodec.RequestLength), pSrc := fbCodec.RequestData, bExecute := TRUE);
+		IF NOT fbSend.bBusy THEN
+			IF fbSend.bError THEN
+				nErrorId := fbSend.nErrId;
+				fbClose(bExecute := FALSE);
+				eStep := close;
+			ELSE
+				fbReceive(bExecute := FALSE);
+				eStep := receive;
+			END_IF
+		END_IF
+
+	receive:
+		fbReceive(sSrvNetId := '', hSocket := hSocket, cbLen := SIZEOF(aRx), pDest := ADR(aRx), bExecute := TRUE);
+		IF NOT fbReceive.bBusy THEN
+			IF fbReceive.bError THEN
+				nErrorId := fbReceive.nErrId;
+				fbClose(bExecute := FALSE);
+				eStep := close;
+			ELSIF fbReceive.nRecBytes > 0 AND_THEN
+				fbCodec.Parse(pMsg := ADR(aRx), nLen := UDINT_TO_UINT(fbReceive.nRecBytes), nMsgId := nMsgId, stReading => stReading) THEN
+				nErrorId := 0;
+				eStep := idle;
+				IF stReading.bReport THEN
+					// discovery answered: ask for the values in the next cycle; a second Report waits for the next poll
+					IF stEngine.nEngineLen = 0 AND stReading.nEngineLen > 0 THEN
+						stEngine := stReading;
+						eStep := build;
+					ELSE
+						stEngine.nEngineLen := 0;
+					END_IF
+				ELSIF stReading.bResponse AND stReading.bHasStatus AND stReading.bHasRuntime THEN
+					bNewReading := TRUE;
+				END_IF
+			ELSIF tonReply.Q THEN
+				stEngine.nEngineLen := 0;	// discover again, the agent may have been replaced
+				eStep := idle;
+			ELSE
+				fbReceive(bExecute := FALSE);	// nothing yet, or another datagram: read again
+			END_IF
+		END_IF
+
+	close:
+		fbClose(sSrvNetId := '', hSocket := hSocket, bExecute := TRUE);
+		IF NOT fbClose.bBusy THEN
+			bSocket := FALSE;
+			eStep := idle;
+		END_IF
+END_CASE
+
+IF bNewReading THEN
+	bHaveReading := TRUE;
+	nOutputStatus := stReading.nOutputStatus;
+	// the time on battery as a second indication: status 3 has not been seen on this UPS yet
+	bOnBattery := stReading.nOutputStatus = 3 OR stReading.nTimeOnBattery > 0;
+	nRuntimeMin := stReading.nRuntimeTicks / 6000;
+	IF stReading.bHasCapacity THEN
+		fCapacity := UDINT_TO_LREAL(stReading.nCapacity) / 10.0;
+	END_IF
+END_IF
+tonStale(IN := NOT bNewReading, PT := tStale);
+bValid := bHaveReading AND NOT tonStale.Q;
+
+bValidLog(Trigger := sHost <> '' AND tonStale.Q, Level := ADSLOG_MSGTYPE_WARN,
+	OnMessage := 'UPS: no SNMP reading', OffMessage := 'UPS: SNMP reading again', OffLevel := ADSLOG_MSGTYPE_HINT,
+	Comm := fbComm);
+
+tonTelemetry(IN := sHost <> '', PT := T#10S);
+IF tonTelemetry.Q THEN
+	tonTelemetry(IN := FALSE);
+	fbComm.PublishBOOL('power', 'ups', 'Valid', bValid);
+	IF bValid THEN
+		fbComm.PublishBOOL('power', 'ups', 'OnBattery', bOnBattery);
+		fbComm.PublishLREAL('power', 'ups', 'RuntimeMinutes', UDINT_TO_LREAL(nRuntimeMin));
+		fbComm.PublishLREAL('power', 'ups', 'BatteryCapacity', fCapacity);
+	END_IF
+END_IF]]>
+</ST>
+    </Implementation>
+    <Method Name="FB_Init" Id="{79fb1ada-82ea-4a1d-a899-49382c8602f7}">
+      <Declaration><![CDATA[METHOD FB_Init : BOOL
+VAR_INPUT
+	bInitRetains	: BOOL;
+	bInCopyCode		: BOOL;
+	comm			: I_Comm;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[THIS^.fbComm := comm;]]>
+</ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
