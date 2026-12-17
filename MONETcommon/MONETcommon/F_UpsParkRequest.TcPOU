@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="F_UpsParkRequest" Id="{7425b4fa-078c-44b5-bafb-f19c2b137b83}" SpecialFunc="None">
+    <Declaration><![CDATA[// Whether FB_MonetUpsWatchdog calls Park() in this scan. Every park of a parked telescope runs and logs again, so it
+// is not called in every scan: on the trigger, while the READY_STATE says the telescope is powering up or ready (0.7,
+// 1.0, e.g. a power=1 while on battery; 0.3 is a park already running), and as a retry while it is in an error or not initialised state (< 0).
+FUNCTION F_UpsParkRequest : BOOL
+VAR_INPUT
+	bFirst		: BOOL;		// the scan in which the watchdog triggered
+	fReadyState	: LREAL;	// I_Telescope.ReadyState: 0 = parked
+	bRetry		: BOOL;		// retry timer elapsed
+END_VAR]]>
+</Declaration>
+    <Implementation>
+      <ST><![CDATA[F_UpsParkRequest := bFirst OR fReadyState > 0.5 OR (bRetry AND fReadyState < 0.0);]]>
+</ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

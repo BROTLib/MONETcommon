@@ -52,6 +52,8 @@ were orphaned forks of HalfBROT's actively-maintained versions.
 | `FB_MonetPowerMonitoring` | Three-phase power-quality monitoring |
 | `FB_MonetPendantControl` covers | Selection 1-3 with the key on: hold-to-run open/close of all covers via `HalfBROT.FB_CoverControl` (one copy since 0.10.0, needs HalfBROT with `Stop()`) |
 | `FB_MonetMqttWatchdog` | Parks the telescope and closes the roof after 30 s without an MQTT broker connection (armed after the first connect) |
+| `FB_MonetUpsMonitor` | Polls an APC UPS over SNMPv3 (noAuthNoPriv, read-only) and reports on battery, runtime left and charge. Needs TF6310 and a network route from the PLC to the UPS |
+| `FB_MonetUpsWatchdog` | Parks the telescope and closes the roof while the UPS runs on battery (60 s, or at once below 15 min runtime), until the mains are back |
 | `FB_OffsetRamp` | Velocity- and acceleration-limited follower: ramps the elevation/azimuth pointing offsets during a track and blends the setpoint jump at the start of a track (`fOffsetAcceleration`, `fOffsetVelocity`, `fTrackStartBlendMax` of `FB_MonetTelescopeControl`; `fOffsetAcceleration := 0` restores the old steps) |
 | `FB_MonetDiagnostics` | `diagnostics/base/*` telemetry: telescope interrupted/ready/busy/stopped, per-axis error/error ID/enable, safety error/estop/state; on change plus a 30 s heartbeat |
 | `FB_MonetTelescopeTelemetry` | The `telescope/dome` telemetry record of `FB_MonetTelescopeControl` from an `ST_MonetTelemetry` snapshot (used internally) |
@@ -433,3 +435,19 @@ Not part of this change, see the plan `specs/plans/2026-10-27-manual-to-auto-rea
 the move to home (Q4), the reset in manual and the redesign of the mode
 handling ([#168](https://github.com/BROTLib/MONETcommon/issues/168)). Hardware acceptance on MONET/N and MONET/S is separate
 (IAG repo, MONET telescope test plan).
+
+## UPS on battery
+
+```
+UpsMonitor  : FB_MonetUpsMonitor(comm := fbComm);
+UpsWatchdog : FB_MonetUpsWatchdog(comm := fbComm);
+
+UpsMonitor(sHost := '192.168.137.20', sUser := 'apc snmp profile1');   // IP address, not a host name
+UpsWatchdog(bValid := UpsMonitor.bValid, bOnBattery := UpsMonitor.bOnBattery, nRuntimeMin := UpsMonitor.nRuntimeMin,
+	iTelescope := TelescopeControl, iRoof := RoofControl);
+```
+
+Call both in every scan, the watchdog after the telescope. A UPS that cannot be read never triggers the watchdog by
+itself; one last seen on battery still does. Nothing is reopened or powered on when the mains come back.
+Telemetry: `power`/`ups` (`Valid`, `OnBattery`, `RuntimeMinutes`, `BatteryCapacity`, every 10 s) and
+`electronics`/`base`/`UPSWatchdog`.

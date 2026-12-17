@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_BerWriter" Id="{ea60e174-b639-4aa7-b089-c954d829e581}" SpecialFunc="None">
+    <Declaration><![CDATA[// Writes a BER message from the back to the front, so that every length is known when its header is written:
+// remember Mark, write the content (last element first), then Wrap(tag, mark).
+FUNCTION_BLOCK FB_BerWriter
+VAR CONSTANT
+	cSize	: UINT := 256;
+END_VAR
+VAR
+	aBuf	: ARRAY[0..255] OF BYTE;
+	nPos	: UINT := 256;	// first used byte, cSize = empty
+	bFull	: BOOL;			// the message did not fit, it is not to be sent
+END_VAR]]>
+</Declaration>
+    <Implementation>
+      <ST><![CDATA[]]>
+</ST>
+    </Implementation>
+    <Method Name="Reset" Id="{a8fd4172-252e-479a-9776-93987f86a18b}">
+      <Declaration><![CDATA[METHOD Reset]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[nPos := cSize;
+bFull := FALSE;]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Put" Id="{a746108e-28ad-4cb3-b9d3-96a254944ba9}">
+      <Declaration><![CDATA[METHOD Put
+VAR_INPUT
+	nByte : BYTE;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[IF nPos = 0 THEN
+	bFull := TRUE;
+	RETURN;
+END_IF
+nPos := nPos - 1;
+aBuf[nPos] := nByte;]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Bytes" Id="{29b46c71-a86d-43c4-92d4-3819eb8e33ef}">
+      <Declaration><![CDATA[// prepends nLen bytes, in their order
+METHOD Bytes
+VAR_INPUT
+	pData	: POINTER TO BYTE;
+	nLen	: UINT;
+END_VAR
+VAR
+	i		: UINT;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[FOR i := nLen TO 1 BY -1 DO
+	Put(pData[i - 1]);
+END_FOR]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Wrap" Id="{63bd5a4f-8af7-4ed4-961a-4b33b164769d}">
+      <Declaration><![CDATA[// header (tag, length) around everything written since Mark was nMark
+METHOD Wrap
+VAR_INPUT
+	nTag	: BYTE;
+	nMark	: UINT;
+END_VAR
+VAR
+	nLen	: UINT;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[nLen := nMark - nPos;
+IF nLen < 128 THEN
+	Put(UINT_TO_BYTE(nLen));
+ELSIF nLen < 256 THEN
+	Put(UINT_TO_BYTE(nLen));
+	Put(16#81);
+ELSE
+	Put(UINT_TO_BYTE(nLen MOD 256));
+	Put(UINT_TO_BYTE(nLen / 256));
+	Put(16#82);
+END_IF
+Put(nTag);]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="PutInt" Id="{47afa032-b6da-4560-89b5-481d2d5f1647}">
+      <Declaration><![CDATA[// non-negative INTEGER in the shortest form
+METHOD PutInt
+VAR_INPUT
+	nValue	: UDINT;
+END_VAR
+VAR
+	nMark	: UINT;
+	nRest	: UDINT;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[nMark := nPos;
+nRest := nValue;
+REPEAT
+	Put(UDINT_TO_BYTE(nRest MOD 256));
+	nRest := nRest / 256;
+UNTIL nRest = 0
+END_REPEAT
+IF aBuf[nPos] >= 16#80 THEN
+	Put(0);	// keep it positive
+END_IF
+Wrap(16#02, nMark);]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Property Name="Mark" Id="{4da0416f-b453-4a78-a580-8255f4b8272e}">
+      <Declaration><![CDATA[PROPERTY Mark : UINT]]>
+</Declaration>
+      <Get Name="Get" Id="{c41fc206-e29e-447d-9cd9-fca20b5c58a4}">
+        <Declaration><![CDATA[VAR
+END_VAR]]>
+</Declaration>
+        <Implementation>
+          <ST><![CDATA[Mark := nPos;]]>
+</ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="Data" Id="{d210585e-990c-4fa3-a40c-51f3c9a24673}">
+      <Declaration><![CDATA[PROPERTY Data : POINTER TO BYTE]]>
+</Declaration>
+      <Get Name="Get" Id="{cb03e234-5ca1-4a97-ab25-03bd87c70f5b}">
+        <Declaration><![CDATA[VAR
+END_VAR]]>
+</Declaration>
+        <Implementation>
+          <ST><![CDATA[IF nPos < cSize THEN
+	Data := ADR(aBuf[nPos]);
+ELSE
+	Data := 0;
+END_IF]]>
+</ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Property Name="Length" Id="{998c8864-8783-4b71-8d05-d5e970893692}">
+      <Declaration><![CDATA[PROPERTY Length : UINT]]>
+</Declaration>
+      <Get Name="Get" Id="{7d5daced-bb0c-43b7-8fe7-749f76c389f1}">
+        <Declaration><![CDATA[VAR
+END_VAR]]>
+</Declaration>
+        <Implementation>
+          <ST><![CDATA[IF bFull THEN
+	Length := 0;
+ELSE
+	Length := cSize - nPos;
+END_IF]]>
+</ST>
+        </Implementation>
+      </Get>
+    </Property>
+  </POU>
+</TcPlcObject>

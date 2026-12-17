@@ -10,6 +10,7 @@
 // Safety_Sequence_Runs_Again_After_A_Plc_Stop: the start-up sequence after a plain PLC Stop/Start (#300), same probe.
 // BrakeKey_*: the brake release with the cabinet brake-clear key (#302), only with the covers open except with the
 // maintenance override. Here because no further suite loads on the runtime.
+// Ups_*: the SNMP codec and the on-battery rule of FB_MonetUpsMonitor / FB_MonetUpsWatchdog; here for the same reason.
 FUNCTION_BLOCK FB_MonetTempSensor_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
 	nullComm	: FB_NullComm;
@@ -22,7 +23,12 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[Mid_Scale_Is_Valid();
+      <ST><![CDATA[Ups_Requests_Match_The_Recorded_Bytes();
+Ups_Replies_Are_Decoded();
+Ups_Triggers_On_Battery_After_The_Grace_Time_Or_Low_Runtime();
+Ups_Holds_Until_The_Mains_Are_Back();
+Ups_Parks_Without_Repeating_On_A_Parked_Telescope();
+Mid_Scale_Is_Valid();
 Wire_Break_Is_Invalid();
 Over_Range_Is_Invalid();
 Recovers_After_Wire_Break();
@@ -41,6 +47,140 @@ BrakeKey_Override_Needs_Key_Edge();
 BrakeKey_Override_Only_In_Local();
 ]]></ST>
     </Implementation>
+    <Method Name="Ups_Requests_Match_The_Recorded_Bytes" Id="{c7ce4821-f4f6-429f-b329-ee7abdea93c1}">
+      <Declaration><![CDATA[// FB_UpsSnmpCodec: discovery and GetRequest, byte for byte the requests the UPS answered (2026-12-16, engine ID replaced)
+METHOD PRIVATE Ups_Requests_Match_The_Recorded_Bytes
+VAR
+	fbCodec		: MONETcommon.FB_UpsSnmpCodec;
+	stEngine	: MONETcommon.ST_UpsReading;
+	aDiscovery	: ARRAY[0..57] OF BYTE := [16#30, 16#38, 16#02, 16#01, 16#03, 16#30, 16#0E, 16#02, 16#01, 16#01, 16#02, 16#03, 16#00, 16#FF, 16#E3, 16#04, 16#01, 16#04, 16#02, 16#01, 16#03, 16#04, 16#10, 16#30, 16#0E, 16#04, 16#00, 16#02, 16#01, 16#00, 16#02, 16#01, 16#00, 16#04, 16#00, 16#04, 16#00, 16#04, 16#00, 16#30, 16#11, 16#04, 16#00, 16#04, 16#00, 16#A0, 16#0B, 16#02, 16#01, 16#01, 16#02, 16#01, 16#00, 16#02, 16#01, 16#00, 16#30, 16#00];
+	aGet		: ARRAY[0..177] OF BYTE := [16#30, 16#81, 16#AF, 16#02, 16#01, 16#03, 16#30, 16#0E, 16#02, 16#01, 16#02, 16#02, 16#03, 16#00, 16#FF, 16#E3, 16#04, 16#01, 16#04, 16#02, 16#01, 16#03, 16#04, 16#2C, 16#30, 16#2A, 16#04, 16#0B, 16#80, 16#00, 16#1F, 16#88, 16#01, 16#02, 16#03, 16#04, 16#05, 16#06, 16#07, 16#02, 16#01, 16#00, 16#02, 16#01, 16#00, 16#04, 16#11, 16#61, 16#70, 16#63, 16#20, 16#73, 16#6E, 16#6D, 16#70, 16#20, 16#70, 16#72, 16#6F, 16#66, 16#69, 16#6C, 16#65, 16#31, 16#04, 16#00, 16#04, 16#00, 16#30, 16#6C, 16#04, 16#0B, 16#80, 16#00, 16#1F, 16#88, 16#01, 16#02, 16#03, 16#04, 16#05, 16#06, 16#07, 16#04, 16#00, 16#A0, 16#5B, 16#02, 16#01, 16#02, 16#02, 16#01, 16#00, 16#02, 16#01, 16#00, 16#30, 16#50, 16#30, 16#12, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#04, 16#01, 16#01, 16#00, 16#05, 16#00, 16#30, 16#12, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#02, 16#02, 16#03, 16#00, 16#05, 16#00, 16#30, 16#12, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#02, 16#03, 16#01, 16#00, 16#05, 16#00, 16#30, 16#12, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#02, 16#01, 16#02, 16#00, 16#05, 16#00];
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Requests_Match_The_Recorded_Bytes');
+AssertTrue(Condition := fbCodec.BuildRequest(sUser := 'apc snmp profile1', stEngine := stEngine, nMsgId := 1), Message := 'discovery built');
+AssertEquals_UINT(Expected := SIZEOF(aDiscovery), Actual := fbCodec.RequestLength, Message := 'discovery length');
+AssertTrue(Condition := MEMCMP(fbCodec.RequestData, ADR(aDiscovery), SIZEOF(aDiscovery)) = 0, Message := 'discovery bytes');
+stEngine.nEngineLen := 11;
+stEngine.aEngine[0] := 16#80;
+stEngine.aEngine[1] := 16#00;
+stEngine.aEngine[2] := 16#1F;
+stEngine.aEngine[3] := 16#88;
+stEngine.aEngine[4] := 16#01;
+stEngine.aEngine[5] := 16#02;
+stEngine.aEngine[6] := 16#03;
+stEngine.aEngine[7] := 16#04;
+stEngine.aEngine[8] := 16#05;
+stEngine.aEngine[9] := 16#06;
+stEngine.aEngine[10] := 16#07;
+AssertTrue(Condition := fbCodec.BuildRequest(sUser := 'apc snmp profile1', stEngine := stEngine, nMsgId := 2), Message := 'get built');
+AssertEquals_UINT(Expected := SIZEOF(aGet), Actual := fbCodec.RequestLength, Message := 'get length');
+AssertTrue(Condition := MEMCMP(fbCodec.RequestData, ADR(aGet), SIZEOF(aGet)) = 0, Message := 'get bytes');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Replies_Are_Decoded" Id="{7a68e5dc-ae6d-4572-bfd0-7d89066da7a3}">
+      <Declaration><![CDATA[// FB_UpsSnmpCodec.Parse: the recorded Report and GetResponse; a wrong message ID and a cut datagram are refused
+METHOD PRIVATE Ups_Replies_Are_Decoded
+VAR
+	fbCodec		: MONETcommon.FB_UpsSnmpCodec;
+	stReading	: MONETcommon.ST_UpsReading;
+	aReport		: ARRAY[0..100] OF BYTE := [16#30, 16#63, 16#02, 16#01, 16#03, 16#30, 16#0E, 16#02, 16#01, 16#01, 16#02, 16#03, 16#00, 16#FF, 16#E3, 16#04, 16#01, 16#00, 16#02, 16#01, 16#03, 16#04, 16#1D, 16#30, 16#1B, 16#04, 16#0B, 16#80, 16#00, 16#1F, 16#88, 16#01, 16#02, 16#03, 16#04, 16#05, 16#06, 16#07, 16#02, 16#01, 16#0B, 16#02, 16#03, 16#0A, 16#8A, 16#8A, 16#04, 16#00, 16#04, 16#00, 16#04, 16#00, 16#30, 16#2F, 16#04, 16#0B, 16#80, 16#00, 16#1F, 16#88, 16#01, 16#02, 16#03, 16#04, 16#05, 16#06, 16#07, 16#04, 16#00, 16#A8, 16#1E, 16#02, 16#01, 16#01, 16#02, 16#01, 16#00, 16#02, 16#01, 16#00, 16#30, 16#13, 16#30, 16#11, 16#06, 16#0A, 16#2B, 16#06, 16#01, 16#06, 16#03, 16#0F, 16#01, 16#01, 16#04, 16#00, 16#41, 16#03, 16#07, 16#EA, 16#4C];
+	aResponse	: ARRAY[0..187] OF BYTE := [16#30, 16#81, 16#B9, 16#02, 16#01, 16#03, 16#30, 16#0E, 16#02, 16#01, 16#02, 16#02, 16#03, 16#00, 16#FF, 16#E3, 16#04, 16#01, 16#00, 16#02, 16#01, 16#03, 16#04, 16#2E, 16#30, 16#2C, 16#04, 16#0B, 16#80, 16#00, 16#1F, 16#88, 16#01, 16#02, 16#03, 16#04, 16#05, 16#06, 16#07, 16#02, 16#01, 16#0B, 16#02, 16#03, 16#0A, 16#8A, 16#8A, 16#04, 16#11, 16#61, 16#70, 16#63, 16#20, 16#73, 16#6E, 16#6D, 16#70, 16#20, 16#70, 16#72, 16#6F, 16#66, 16#69, 16#6C, 16#65, 16#31, 16#04, 16#00, 16#04, 16#00, 16#30, 16#74, 16#04, 16#0B, 16#80, 16#00, 16#1F, 16#88, 16#01, 16#02, 16#03, 16#04, 16#05, 16#06, 16#07, 16#04, 16#00, 16#A2, 16#63, 16#02, 16#01, 16#02, 16#02, 16#01, 16#00, 16#02, 16#01, 16#00, 16#30, 16#58, 16#30, 16#13, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#04, 16#01, 16#01, 16#00, 16#02, 16#01, 16#02, 16#30, 16#16, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#02, 16#02, 16#03, 16#00, 16#43, 16#04, 16#01, 16#2B, 16#ED, 16#40, 16#30, 16#14, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#02, 16#03, 16#01, 16#00, 16#42, 16#02, 16#03, 16#E8, 16#30, 16#13, 16#06, 16#0E, 16#2B, 16#06, 16#01, 16#04, 16#01, 16#82, 16#3E, 16#01, 16#01, 16#01, 16#02, 16#01, 16#02, 16#00, 16#43, 16#01, 16#00];
+	nCut		: UINT;
+	bAccepted	: BOOL;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Replies_Are_Decoded');
+AssertTrue(Condition := fbCodec.Parse(pMsg := ADR(aReport), nLen := SIZEOF(aReport), nMsgId := 1, stReading => stReading), Message := 'report parsed');
+AssertTrue(Condition := stReading.bReport, Message := 'is a report');
+AssertEquals_UINT(Expected := 11, Actual := stReading.nEngineLen, Message := 'engine length');
+AssertTrue(Condition := fbCodec.Parse(pMsg := ADR(aResponse), nLen := SIZEOF(aResponse), nMsgId := 2, stReading => stReading), Message := 'response parsed');
+AssertTrue(Condition := stReading.bResponse AND stReading.bHasStatus AND stReading.bHasRuntime AND stReading.bHasCapacity, Message := 'all values');
+AssertEquals_UDINT(Expected := 2, Actual := stReading.nOutputStatus, Message := 'online');
+AssertEquals_UDINT(Expected := 19656000, Actual := stReading.nRuntimeTicks, Message := 'runtime ticks');
+AssertEquals_UDINT(Expected := 1000, Actual := stReading.nCapacity, Message := 'capacity');
+AssertEquals_UDINT(Expected := 0, Actual := stReading.nTimeOnBattery, Message := 'time on battery');
+AssertFalse(Condition := fbCodec.Parse(pMsg := ADR(aResponse), nLen := SIZEOF(aResponse), nMsgId := 3, stReading => stReading), Message := 'wrong message ID');
+FOR nCut := 0 TO SIZEOF(aResponse) - 1 DO
+	bAccepted := bAccepted OR fbCodec.Parse(pMsg := ADR(aResponse), nLen := nCut, nMsgId := 2, stReading => stReading);
+END_FOR
+AssertFalse(Condition := bAccepted, Message := 'a cut datagram');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Triggers_On_Battery_After_The_Grace_Time_Or_Low_Runtime" Id="{21962f71-7600-4010-be1d-7b1c3ce0b033}">
+      <Declaration><![CDATA[// FB_UpsShutdownRule: grace time (0 = at once), runtime limit, and no trigger without a reading on battery
+METHOD PRIVATE Ups_Triggers_On_Battery_After_The_Grace_Time_Or_Low_Runtime
+VAR
+	fbLong		: MONETcommon.FB_UpsShutdownRule;
+	fbNow		: MONETcommon.FB_UpsShutdownRule;
+	fbDead		: MONETcommon.FB_UpsShutdownRule;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Triggers_On_Battery_After_The_Grace_Time_Or_Low_Runtime');
+fbLong(bValid := TRUE, bOnBattery := TRUE, nRuntimeMin := 50, tGrace := T#1H);
+AssertFalse(Condition := fbLong.bTriggered, Message := 'within the grace time');
+fbLong(nRuntimeMin := 14);
+AssertTrue(Condition := fbLong.bTriggered, Message := 'runtime below the limit');
+fbNow(bValid := TRUE, bOnBattery := FALSE, nRuntimeMin := 1, tGrace := T#0S);
+AssertFalse(Condition := fbNow.bTriggered, Message := 'low runtime on mains');
+fbNow(bOnBattery := TRUE, nRuntimeMin := 50);
+fbNow();
+AssertTrue(Condition := fbNow.bTriggered, Message := 'grace time over');
+fbDead(bValid := FALSE, bOnBattery := TRUE, nRuntimeMin := 0, tGrace := T#0S);
+fbDead();
+AssertFalse(Condition := fbDead.bTriggered, Message := 'no valid reading');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Holds_Until_The_Mains_Are_Back" Id="{a7818f3d-4df9-4e91-a09e-145d4686de4a}">
+      <Declaration><![CDATA[// FB_UpsShutdownRule: losing the UPS or a high runtime estimate does not release; valid mains for tRelease does
+METHOD PRIVATE Ups_Holds_Until_The_Mains_Are_Back
+VAR
+	fbRule		: MONETcommon.FB_UpsShutdownRule;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Holds_Until_The_Mains_Are_Back');
+fbRule(bValid := TRUE, bOnBattery := TRUE, nRuntimeMin := 50, tGrace := T#0S, tRelease := T#0S);
+fbRule();
+fbRule(bValid := FALSE, bOnBattery := FALSE);
+AssertTrue(Condition := fbRule.bTriggered, Message := 'UPS lost after on battery');
+fbRule(bValid := TRUE, bOnBattery := TRUE, nRuntimeMin := 3000);
+AssertTrue(Condition := fbRule.bTriggered, Message := 'still on battery');
+fbRule(bOnBattery := FALSE);
+fbRule();
+AssertFalse(Condition := fbRule.bTriggered, Message := 'mains back');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Parks_Without_Repeating_On_A_Parked_Telescope" Id="{ab7db7cb-12c2-4ec7-a5bf-bb85bede7205}">
+      <Declaration><![CDATA[// F_UpsParkRequest: on the trigger, while ready or powering up, not while parking, retried only in an error state
+METHOD PRIVATE Ups_Parks_Without_Repeating_On_A_Parked_Telescope
+VAR
+
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Parks_Without_Repeating_On_A_Parked_Telescope');
+AssertTrue(Condition := MONETcommon.F_UpsParkRequest(bFirst := TRUE, fReadyState := 0.0, bRetry := FALSE), Message := 'trigger');
+AssertFalse(Condition := MONETcommon.F_UpsParkRequest(bFirst := FALSE, fReadyState := 0.0, bRetry := TRUE), Message := 'parked');
+AssertTrue(Condition := MONETcommon.F_UpsParkRequest(bFirst := FALSE, fReadyState := 0.7, bRetry := FALSE), Message := 'powering up');
+AssertFalse(Condition := MONETcommon.F_UpsParkRequest(bFirst := FALSE, fReadyState := 0.3, bRetry := TRUE), Message := 'parking already');
+AssertFalse(Condition := MONETcommon.F_UpsParkRequest(bFirst := FALSE, fReadyState := -1.0, bRetry := FALSE), Message := 'error, between retries');
+AssertTrue(Condition := MONETcommon.F_UpsParkRequest(bFirst := FALSE, fReadyState := -2.0, bRetry := TRUE), Message := 'retry');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
     <Method Name="Mid_Scale_Is_Valid" Id="{a4d17c3e-8b25-4f60-91ce-5e2b7a0d3c18}">
       <Declaration><![CDATA[// 16384 of 32767 is 5 V, i.e. 25 C.
 METHOD PRIVATE Mid_Scale_Is_Valid
