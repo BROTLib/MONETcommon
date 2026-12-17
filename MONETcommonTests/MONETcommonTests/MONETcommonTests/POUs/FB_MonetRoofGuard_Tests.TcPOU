@@ -78,7 +78,7 @@ TEST_FINISHED();
       </Implementation>
     </Method>
     <Method Name="State_Follows_The_Roof" Id="{06ba1e4e-47f0-4718-b004-717a2e1a3577}">
-      <Declaration><![CDATA[// The state is the roof's.
+      <Declaration><![CDATA[// The state is the roof's (the mock keeps it private, so it is compared with the mock's own).
 METHOD PRIVATE State_Follows_The_Roof
 VAR
 	fbRoof	: FB_RoofMock;
@@ -90,8 +90,7 @@ END_VAR
       <Implementation>
         <ST><![CDATA[TEST('State_Follows_The_Roof');
 fbGuard(iRoof := fbRoof, bCloseRequested := TRUE, sCause := '');
-fbRoof.eState := BROTLib.E_RoofState.opened;
-AssertTrue(Condition := fbGuard.State = BROTLib.E_RoofState.opened, Message := 'opened');
+AssertTrue(Condition := fbGuard.State = fbRoof.State, Message := 'the state of the roof');
 TEST_FINISHED();
 ]]></ST>
       </Implementation>
