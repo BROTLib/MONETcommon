@@ -109,7 +109,8 @@ VAR_OUTPUT
 	// in this library acts on it; the site MAIN closes the roof on it (behind its enable switch, only in automatic). Set by the
 	// serious error classes only: an Az/El/Der axis error, a hydraulics error, E-stop, safety error, power failure (NOT bMainReady).
 	// Not by the focus error or the software errors (bError) and not by bPowerFailure (a power-on failure). Latched on the rising
-	// edge of a cause, cleared by bReset once no cause is active. Updated in every automatic scan; in manual (SuspendAutomatic)
+	// edge of a cause, cleared by bReset once no cause is active. Armed by the first automatic scan without a cause: a cause that is
+	// active from the PLC start does not latch it (it is logged). Updated in every automatic scan; in manual (SuspendAutomatic)
 	// it keeps the value of the last automatic scan.
 	bCloseRoofRequest	: BOOL;
 	// Why bCloseRoofRequest was set: the causes of the rising edge that set it (F_CloseRoofCause), empty while the request is clear.
@@ -296,6 +297,14 @@ VAR
 	bCloseRoofCauseLast		: BOOL := FALSE;
 	CloseRoofRequestEvent	: FB_EventLog;
 	sCloseRoofMessage		: STRING(255);
+	// Arming after the PLC start: a cause that is already active in the first automatic scans (the phase monitor and the safety
+	// state are not settled, an error left from before the restart) must not latch the request, or every activation of the PLC
+	// would close the roof against all open commands until a reset. The request is armed by the first scan without any cause.
+	bCloseRoofArmed			: BOOL;
+	bCloseRoofNotArmed		: BOOL;	// a cause is active and the request is not armed yet (logged, nothing latched)
+	sCloseRoofCauseNow		: STRING(127);	// the causes active in this scan
+	CloseRoofNotArmedEvent	: FB_EventLog;
+	sCloseRoofNotArmedMessage	: STRING(255);
 	// #113: no power-on has completed since the PLC start; its axis error is the expected Wake&Shake fault
 	bFirstPowerOnPending	: BOOL := TRUE;
 	bErrorParkExempt		: BOOL;	// one scan, logged
@@ -789,14 +798,20 @@ bAxisErrorLast := bAxisError;
 // error branch below and in E-stop. A signal only: nothing in this block reads it.
 bCloseRoofCause := fbElevation.Error OR fbAzimuth.bError OR fbDerotator.bError OR
 		fbHydraulics.Error OR bEstopTriggered OR bSafetyError OR NOT bMainReady;
+sCloseRoofCauseNow := F_CloseRoofCause(bElevationError := fbElevation.Error, bAzimuthError := fbAzimuth.bError,
+		bDerotatorError := fbDerotator.bError, bHydraulicsError := fbHydraulics.Error, bEstop := bEstopTriggered,
+		bSafetyError := bSafetyError, bMainNotReady := NOT bMainReady);
+// armed by the first scan without a cause; a cause present from the PLC start is only logged (CloseRoofNotArmedEvent)
+IF NOT bCloseRoofCause THEN
+	bCloseRoofArmed := TRUE;
+END_IF
+bCloseRoofNotArmed := bCloseRoofCause AND NOT bCloseRoofArmed;
 IF bResetActive AND NOT bCloseRoofCause THEN
 	bCloseRoofRequest := FALSE;
 END_IF
-IF bCloseRoofCause AND NOT bCloseRoofCauseLast THEN
+IF bCloseRoofCause AND NOT bCloseRoofCauseLast AND bCloseRoofArmed THEN
 	bCloseRoofRequest := TRUE;
-	sCloseRoofCause := F_CloseRoofCause(bElevationError := fbElevation.Error, bAzimuthError := fbAzimuth.bError,
-			bDerotatorError := fbDerotator.bError, bHydraulicsError := fbHydraulics.Error, bEstop := bEstopTriggered,
-			bSafetyError := bSafetyError, bMainNotReady := NOT bMainReady);
+	sCloseRoofCause := sCloseRoofCauseNow;
 END_IF
 IF NOT bCloseRoofRequest THEN
 	sCloseRoofCause := '';
@@ -2352,6 +2367,15 @@ END_VAR
 // The roof close request (#24 D9): ERROR when it latches, with its causes; HINT when a reset clears it. Without it the site
 // MAIN holds the roof closed and every open command is undone with nothing in the log.
 sCloseRoofMessage := CONCAT('Roof close requested, open commands are overridden until a reset: ', sCloseRoofCause);
+// A cause from the PLC start does not latch the request (armed by the first scan without a cause); say which it is.
+sCloseRoofNotArmedMessage := CONCAT('Roof close request not set: cause present since the PLC start, armed once it is gone: ', sCloseRoofCauseNow);
+CloseRoofNotArmedEvent(	Trigger := bCloseRoofNotArmed,
+				Level := ADSLOG_MSGTYPE_WARN,
+				FormatString := '%s',
+				OnMessage := sCloseRoofNotArmedMessage,
+				OffMessage := 'Roof close request armed: the cause from the PLC start is gone',
+				OffLevel := ADSLOG_MSGTYPE_HINT,
+				Comm := fbComm);
 CloseRoofRequestEvent(	Trigger := bCloseRoofRequest,
 				Level := ADSLOG_MSGTYPE_ERROR,
 				FormatString := '%s',
