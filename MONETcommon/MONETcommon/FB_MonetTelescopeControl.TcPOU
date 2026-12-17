@@ -112,6 +112,9 @@ VAR_OUTPUT
 	// edge of a cause, cleared by bReset once no cause is active. Updated in every automatic scan; in manual (SuspendAutomatic)
 	// it keeps the value of the last automatic scan.
 	bCloseRoofRequest	: BOOL;
+	// Why bCloseRoofRequest was set: the causes of the rising edge that set it (F_CloseRoofCause), empty while the request is clear.
+	// Logged, and published with the request, so a roof that stays closed against an open command can be explained.
+	sCloseRoofCause		: STRING(127);
 
 	// #24 step 5 (aim 3): the command requests of this block. Until 0.14.x the inherited inputs bPower, bGoHome, bPark, bTrack,
 	// bGoto, bSlew, bStop, bReset were written by this block (set by the methods, cleared when a command ended); now the inputs
@@ -291,6 +294,8 @@ VAR
 	// (conservative, plan 8.7). To arm only after the start instead, initialise it with TRUE.
 	bCloseRoofCause			: BOOL;
 	bCloseRoofCauseLast		: BOOL := FALSE;
+	CloseRoofRequestEvent	: FB_EventLog;
+	sCloseRoofMessage		: STRING(255);
 	// #113: no power-on has completed since the PLC start; its axis error is the expected Wake&Shake fault
 	bFirstPowerOnPending	: BOOL := TRUE;
 	bErrorParkExempt		: BOOL;	// one scan, logged
@@ -789,6 +794,12 @@ IF bResetActive AND NOT bCloseRoofCause THEN
 END_IF
 IF bCloseRoofCause AND NOT bCloseRoofCauseLast THEN
 	bCloseRoofRequest := TRUE;
+	sCloseRoofCause := F_CloseRoofCause(bElevationError := fbElevation.Error, bAzimuthError := fbAzimuth.bError,
+			bDerotatorError := fbDerotator.bError, bHydraulicsError := fbHydraulics.Error, bEstop := bEstopTriggered,
+			bSafetyError := bSafetyError, bMainNotReady := NOT bMainReady);
+END_IF
+IF NOT bCloseRoofRequest THEN
+	sCloseRoofCause := '';
 END_IF
 bCloseRoofCauseLast := bCloseRoofCause;]]></ST>
       </Implementation>
@@ -2208,6 +2219,10 @@ stTelemetry.fHourAngleCurrent			:= fHourAngleCurrent;
 stTelemetry.fDeclinationCurrent			:= fDeclinationCurrent;
 
 fbTelemetry(comm := fbComm, stTelemetry := stTelemetry);
+// The roof close request and its cause: the site MAIN holds the roof closed while it is set, so a client that cannot open the
+// roof can see why (it is not part of the roof telemetry, which only knows the roof).
+fbComm.PublishBOOL('electronics', 'base', 'CloseRoofRequest', bCloseRoofRequest);
+fbComm.PublishString('electronics', 'base', 'CloseRoofCause', sCloseRoofCause);
 ]]></ST>
       </Implementation>
     </Method>
@@ -2334,6 +2349,17 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[(* Event function blocks start here. *)
+// The roof close request (#24 D9): ERROR when it latches, with its causes; HINT when a reset clears it. Without it the site
+// MAIN holds the roof closed and every open command is undone with nothing in the log.
+sCloseRoofMessage := CONCAT('Roof close requested, open commands are overridden until a reset: ', sCloseRoofCause);
+CloseRoofRequestEvent(	Trigger := bCloseRoofRequest,
+				Level := ADSLOG_MSGTYPE_ERROR,
+				FormatString := '%s',
+				OnMessage := sCloseRoofMessage,
+				OffMessage := 'Roof close request cleared: the roof can be opened again',
+				OffLevel := ADSLOG_MSGTYPE_HINT,
+				Comm := fbComm);
+
 TCSpowerEvent(	Trigger := bPowerFailure, 
 				Level := ADSLOG_MSGTYPE_ERROR,
 				FormatString := 'power %s',

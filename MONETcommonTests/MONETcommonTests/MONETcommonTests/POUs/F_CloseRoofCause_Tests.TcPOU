@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="F_CloseRoofCause_Tests" Id="{288d2cab-16ee-4267-b76a-5c4864817ba2}" SpecialFunc="None">
+    <Declaration><![CDATA[// Tests for MONETcommon.F_CloseRoofCause, the text of the causes of the roof close request (#24 D9).
+FUNCTION_BLOCK F_CloseRoofCause_Tests EXTENDS TcUnit.FB_TestSuite
+VAR
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[No_Cause_Gives_Empty_String();
+Single_Cause_Is_Named();
+Causes_Are_Joined_In_Order();
+All_Causes_Fit_The_String();
+]]></ST>
+    </Implementation>
+    <Method Name="No_Cause_Gives_Empty_String" Id="{6d3cb362-0f3f-403b-9aa9-7c1c9034ee39}">
+      <Declaration><![CDATA[// Nothing active: empty.
+METHOD PRIVATE No_Cause_Gives_Empty_String
+VAR
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('No_Cause_Gives_Empty_String');
+AssertEquals_STRING(Expected := '', Actual := MONETcommon.F_CloseRoofCause(bElevationError := FALSE, bAzimuthError := FALSE, bDerotatorError := FALSE, bHydraulicsError := FALSE, bEstop := FALSE, bSafetyError := FALSE, bMainNotReady := FALSE), Message := 'No_Cause_Gives_Empty_String');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Single_Cause_Is_Named" Id="{23b21b2c-f1b4-497a-b802-18c0e2e5d73a}">
+      <Declaration><![CDATA[// One cause gives its own text.
+METHOD PRIVATE Single_Cause_Is_Named
+VAR
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Single_Cause_Is_Named');
+AssertEquals_STRING(Expected := 'E-stop', Actual := MONETcommon.F_CloseRoofCause(bElevationError := FALSE, bAzimuthError := FALSE, bDerotatorError := FALSE, bHydraulicsError := FALSE, bEstop := TRUE, bSafetyError := FALSE, bMainNotReady := FALSE), Message := 'Single_Cause_Is_Named');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Causes_Are_Joined_In_Order" Id="{350af76a-a3c2-4edd-a440-e4952f284341}">
+      <Declaration><![CDATA[// Several causes, comma separated, in the fixed order.
+METHOD PRIVATE Causes_Are_Joined_In_Order
+VAR
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Causes_Are_Joined_In_Order');
+AssertEquals_STRING(Expected := 'elevation error, hydraulics error, mains not ready', Actual := MONETcommon.F_CloseRoofCause(bElevationError := TRUE, bAzimuthError := FALSE, bDerotatorError := FALSE, bHydraulicsError := TRUE, bEstop := FALSE, bSafetyError := FALSE, bMainNotReady := TRUE), Message := 'Causes_Are_Joined_In_Order');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="All_Causes_Fit_The_String" Id="{6d690be0-46c2-4713-bdff-31be1887aed5}">
+      <Declaration><![CDATA[// Every cause at once still fits STRING(127).
+METHOD PRIVATE All_Causes_Fit_The_String
+VAR
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('All_Causes_Fit_The_String');
+AssertEquals_STRING(Expected := 'elevation error, azimuth error, derotator error, hydraulics error, E-stop, safety error, mains not ready', Actual := MONETcommon.F_CloseRoofCause(bElevationError := TRUE, bAzimuthError := TRUE, bDerotatorError := TRUE, bHydraulicsError := TRUE, bEstop := TRUE, bSafetyError := TRUE, bMainNotReady := TRUE), Message := 'All_Causes_Fit_The_String');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

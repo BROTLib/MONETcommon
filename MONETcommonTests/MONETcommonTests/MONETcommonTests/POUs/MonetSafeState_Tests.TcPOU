@@ -170,6 +170,8 @@ CASE nStep OF
 		F_Note(bFailed := NOT (rig.fbTel.bError AND rig.fbTel.ReadyState = -1.0), sText := CONCAT(sTest, 'the error stays, READY_STATE -1.0'));
 		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the roof close is requested');
 		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the roof close is requested'));
+		AssertTrue(Condition := FIND(rig.fbTel.sCloseRoofCause, 'hydraulics error') > 0, Message := 'the request names the hydraulics error');
+		F_Note(bFailed := NOT (FIND(rig.fbTel.sCloseRoofCause, 'hydraulics error') > 0), sText := CONCAT(sTest, 'the request names the hydraulics error'));
 		nStep := 99;
 		TEST_FINISHED();
 	ELSIF nCycles > 800 THEN
@@ -812,6 +814,8 @@ CASE nStep OF
 		F_Note(bFailed := (bSawStop), sText := CONCAT(sTest, 'no stop at all'));
 		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the roof request stays latched');
 		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the roof request stays latched'));
+		AssertTrue(Condition := FIND(rig.fbTel.sCloseRoofCause, 'E-stop') > 0, Message := 'the request names the E-stop');
+		F_Note(bFailed := NOT (FIND(rig.fbTel.sCloseRoofCause, 'E-stop') > 0), sText := CONCAT(sTest, 'the request names the E-stop'));
 		rig.fbTel.Reset();
 		nStep := 70;
 		nCycles := 0;
@@ -825,6 +829,8 @@ CASE nStep OF
 	IF nCycles >= 10 THEN
 		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the reset after the release clears the roof request');
 		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the reset after the release clears the roof request'));
+		AssertTrue(Condition := LEN(rig.fbTel.sCloseRoofCause) = 0, Message := 'the cause is empty again');
+		F_Note(bFailed := NOT (LEN(rig.fbTel.sCloseRoofCause) = 0), sText := CONCAT(sTest, 'the cause is empty again'));
 		rig.fbTel.Init();
 		nStep := 80;
 		nCycles := 0;
