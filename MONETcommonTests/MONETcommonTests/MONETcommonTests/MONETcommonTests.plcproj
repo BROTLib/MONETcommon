@@ -61,6 +61,9 @@
     <Compile Include="POUs\F_CloseRoofCause_Tests.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="POUs\FB_MonetRoofGuard_Tests.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\F_WakeShakeWindow_Tests.TcPOU">
       <SubType>Code</SubType>
     </Compile>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_MonetRoofGuard_Tests" Id="{8b8ba5ab-c22c-40fd-b61b-4a7d3b7cc38f}" SpecialFunc="None">
+    <Declaration><![CDATA[// Tests for MONETcommon.FB_MonetRoofGuard: the roof behind the MQTT command layer refuses an open while the roof close request is active.
+FUNCTION_BLOCK FB_MonetRoofGuard_Tests EXTENDS TcUnit.FB_TestSuite
+VAR
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[Open_Is_Forwarded_Without_Request();
+Open_Is_Refused_With_Request();
+Close_Stop_Reset_Pass_With_Request();
+State_Follows_The_Roof();
+]]></ST>
+    </Implementation>
+    <Method Name="Open_Is_Forwarded_Without_Request" Id="{af50bccc-c02f-4ffe-b46c-f491f5012494}">
+      <Declaration><![CDATA[// No close request: the open reaches the roof and nothing is logged.
+METHOD PRIVATE Open_Is_Forwarded_Without_Request
+VAR
+	fbRoof	: FB_RoofMock;
+	fbComm	: FB_LogRecordingComm;
+	fbGuard	: MONETcommon.FB_MonetRoofGuard(comm := fbComm);
+	bOk		: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Open_Is_Forwarded_Without_Request');
+fbGuard(iRoof := fbRoof, bCloseRequested := FALSE, sCause := '');
+bOk := fbGuard.Open();
+AssertTrue(Condition := bOk AND fbRoof.nOpenCalls = 1, Message := 'forwarded');
+AssertEquals_INT(Expected := 0, Actual := fbComm.nCount, Message := 'nothing logged');
+AssertEquals_UDINT(Expected := 0, Actual := fbGuard.nRefused, Message := 'none refused');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Open_Is_Refused_With_Request" Id="{4124bd37-5484-4417-b4e7-bc1d2d0c70d5}">
+      <Declaration><![CDATA[// A close request: the open is not forwarded, one log line names the reason and the cause.
+METHOD PRIVATE Open_Is_Refused_With_Request
+VAR
+	fbRoof	: FB_RoofMock;
+	fbComm	: FB_LogRecordingComm;
+	fbGuard	: MONETcommon.FB_MonetRoofGuard(comm := fbComm);
+	bOk		: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Open_Is_Refused_With_Request');
+fbGuard(iRoof := fbRoof, bCloseRequested := TRUE, sCause := 'hydraulics error');
+bOk := fbGuard.Open();
+AssertFalse(Condition := bOk, Message := 'refused');
+AssertEquals_UINT(Expected := 0, Actual := fbRoof.nOpenCalls, Message := 'the roof was not asked to open');
+AssertEquals_INT(Expected := 1, Actual := fbComm.nCount, Message := 'one log line');
+AssertTrue(Condition := FIND(fbComm.aMessage[1], 'dome_open refused') > 0, Message := 'the line says refused');
+AssertEquals_UDINT(Expected := 1, Actual := fbGuard.nRefused, Message := 'one refused');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Close_Stop_Reset_Pass_With_Request" Id="{ab268e7d-c2d3-4916-9063-6dfa15e0ff6f}">
+      <Declaration><![CDATA[// Close, Stop and Reset are never refused.
+METHOD PRIVATE Close_Stop_Reset_Pass_With_Request
+VAR
+	fbRoof	: FB_RoofMock;
+	fbComm	: FB_LogRecordingComm;
+	fbGuard	: MONETcommon.FB_MonetRoofGuard(comm := fbComm);
+	bOk		: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Close_Stop_Reset_Pass_With_Request');
+fbGuard(iRoof := fbRoof, bCloseRequested := TRUE, sCause := 'E-stop');
+AssertTrue(Condition := fbGuard.Close() AND fbGuard.Stop() AND fbGuard.Reset(), Message := 'all accepted');
+AssertTrue(Condition := fbRoof.nCloseCalls = 1 AND fbRoof.nStopCalls = 1 AND fbRoof.nResetCalls = 1, Message := 'all forwarded');
+AssertEquals_INT(Expected := 0, Actual := fbComm.nCount, Message := 'nothing logged');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="State_Follows_The_Roof" Id="{06ba1e4e-47f0-4718-b004-717a2e1a3577}">
+      <Declaration><![CDATA[// The state is the roof's.
+METHOD PRIVATE State_Follows_The_Roof
+VAR
+	fbRoof	: FB_RoofMock;
+	fbComm	: FB_LogRecordingComm;
+	fbGuard	: MONETcommon.FB_MonetRoofGuard(comm := fbComm);
+	bOk		: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('State_Follows_The_Roof');
+fbGuard(iRoof := fbRoof, bCloseRequested := TRUE, sCause := '');
+fbRoof.eState := BROTLib.E_RoofState.opened;
+AssertTrue(Condition := fbGuard.State = BROTLib.E_RoofState.opened, Message := 'opened');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
