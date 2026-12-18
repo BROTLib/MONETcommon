@@ -2,6 +2,8 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
   <POU Name="FB_MonetRoofGuard_Tests" Id="{8b8ba5ab-c22c-40fd-b61b-4a7d3b7cc38f}" SpecialFunc="None">
     <Declaration><![CDATA[// Tests for MONETcommon.FB_MonetRoofGuard: the roof behind the MQTT command layer refuses an open while the roof close request is active.
+// The cases of FB_CloseRoofRequestRule (#321: latch, arming, clearing, pure block, tQuiet T#0S = quiet time over in the first scan without a cause,
+// T#1H = not over) are here too: a further suite costs about 1.4 MB of the test project's memory area, which is at its limit.
 FUNCTION_BLOCK FB_MonetRoofGuard_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
 END_VAR
@@ -11,6 +13,13 @@ END_VAR
 Open_Is_Refused_With_Request();
 Close_Stop_Reset_Pass_With_Request();
 State_Follows_The_Roof();
+Clears_After_The_Quiet_Time_With_The_Roof_Closed();
+Waits_For_The_Roof();
+A_New_Cause_Keeps_The_Request();
+Reset_Clears_Without_The_Roof();
+Hold_Timer_Restarts_The_Quiet_Time();
+Is_Not_Armed_At_The_Start();
+Without_The_Roof_Input_Only_Reset_Clears();
 ]]></ST>
     </Implementation>
     <Method Name="Open_Is_Forwarded_Without_Request" Id="{af50bccc-c02f-4ffe-b46c-f491f5012494}">
@@ -91,6 +100,151 @@ END_VAR
         <ST><![CDATA[TEST('State_Follows_The_Roof');
 fbGuard(iRoof := fbRoof, bCloseRequested := TRUE, sCause := '');
 AssertTrue(Condition := fbGuard.State = fbRoof.State, Message := 'the state of the roof');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Clears_After_The_Quiet_Time_With_The_Roof_Closed" Id="{53f7ecbb-0615-4a70-9716-36b4d30e6d14}">
+      <Declaration><![CDATA[// Cause gone and roof closed: the request clears only after the quiet time, in one scan flagged bClearedByItself.
+METHOD PRIVATE Clears_After_The_Quiet_Time_With_The_Roof_Closed
+VAR
+	fbLong	: MONETcommon.FB_CloseRoofRequestRule;
+	fbNow	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Clears_After_The_Quiet_Time_With_The_Roof_Closed');
+fbLong(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#1H);
+fbLong(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#1H);
+AssertTrue(Condition := fbLong.bRequest, Message := 'the cause sets the request');
+fbLong(bCause := FALSE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#1H);
+AssertTrue(Condition := fbLong.bRequest AND fbLong.bCauseGone, Message := 'quiet time not over: stays');
+fbNow(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbNow(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbNow.bRequest, Message := 'set');
+fbNow(bCause := FALSE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertFalse(Condition := fbNow.bRequest, Message := 'cleared by itself');
+AssertTrue(Condition := fbNow.bClearedByItself AND NOT fbNow.bClearedByReset, Message := 'flagged');
+fbNow(bCause := FALSE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertFalse(Condition := fbNow.bClearedByItself, Message := 'the flag is one scan');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Waits_For_The_Roof" Id="{a2bdfc83-b0dc-4c82-8ac2-4caecea2945d}">
+      <Declaration><![CDATA[// Quiet time over but the roof is not closed: the request stays and says so; it clears in the scan the roof reports closed.
+METHOD PRIVATE Waits_For_The_Roof
+VAR
+	fbRule	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Waits_For_The_Roof');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest AND fbRule.bWaitingForRoof, Message := 'waits for the roof');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest, Message := 'still set');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertFalse(Condition := fbRule.bRequest OR fbRule.bWaitingForRoof, Message := 'cleared when the roof is closed');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="A_New_Cause_Keeps_The_Request" Id="{c6714046-7cf9-4ca9-b263-6a27ab53ab5b}">
+      <Declaration><![CDATA[// A cause that returns while the request is pending keeps it, also with the roof closed and no quiet time.
+METHOD PRIVATE A_New_Cause_Keeps_The_Request
+VAR
+	fbRule	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('A_New_Cause_Keeps_The_Request');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest AND NOT fbRule.bCauseGone, Message := 'a cause present: stays');
+fbRule(bCause := TRUE, bReset := TRUE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest AND NOT fbRule.bClearedByReset, Message := 'a reset with a cause keeps it');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Reset_Clears_Without_The_Roof" Id="{7c53d2aa-ac7d-4666-ba5e-60cf7a17c10e}">
+      <Declaration><![CDATA[// A reset with no cause clears at once, quiet time or roof notwithstanding.
+METHOD PRIVATE Reset_Clears_Without_The_Roof
+VAR
+	fbRule	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Reset_Clears_Without_The_Roof');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#1H);
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#1H);
+fbRule(bCause := FALSE, bReset := TRUE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#1H);
+AssertFalse(Condition := fbRule.bRequest, Message := 'cleared by the reset');
+AssertTrue(Condition := fbRule.bClearedByReset AND NOT fbRule.bClearedByItself, Message := 'flagged as reset');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Hold_Timer_Restarts_The_Quiet_Time" Id="{9fe99b63-a286-4063-a4ca-6115e2dcee12}">
+      <Declaration><![CDATA[// bHoldTimer (manual interval) keeps the quiet time from running; afterwards it counts again.
+METHOD PRIVATE Hold_Timer_Restarts_The_Quiet_Time
+VAR
+	fbRule	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Hold_Timer_Restarts_The_Quiet_Time');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := TRUE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest, Message := 'held: not cleared');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := TRUE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertFalse(Condition := fbRule.bRequest, Message := 'released: cleared');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Is_Not_Armed_At_The_Start" Id="{ec4f130d-3b63-42ae-9b4d-130650dc7195}">
+      <Declaration><![CDATA[// A cause present from the first scan does not latch the request; the first scan without a cause arms it.
+METHOD PRIVATE Is_Not_Armed_At_The_Start
+VAR
+	fbRule	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Is_Not_Armed_At_The_Start');
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bNotArmed AND NOT fbRule.bRequest, Message := 'not armed: nothing latched');
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertFalse(Condition := fbRule.bRequest, Message := 'still not latched');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bArmed AND NOT fbRule.bNotArmed, Message := 'armed');
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest, Message := 'a new cause latches');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Without_The_Roof_Input_Only_Reset_Clears" Id="{d6176a17-876f-4833-98ba-05bfec6ffed6}">
+      <Declaration><![CDATA[// bRoofClosed never TRUE (a consumer that does not wire it): behaviour of before #321.
+METHOD PRIVATE Without_The_Roof_Input_Only_Reset_Clears
+VAR
+	fbRule	: MONETcommon.FB_CloseRoofRequestRule;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Without_The_Roof_Input_Only_Reset_Clears');
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := TRUE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+fbRule(bCause := FALSE, bReset := FALSE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertTrue(Condition := fbRule.bRequest, Message := 'does not clear by itself');
+fbRule(bCause := FALSE, bReset := TRUE, bRoofClosed := FALSE, bHoldTimer := FALSE, tQuiet := T#0S);
+AssertFalse(Condition := fbRule.bRequest, Message := 'the reset clears it');
 TEST_FINISHED();
 ]]></ST>
       </Implementation>

@@ -58,9 +58,6 @@
     <Compile Include="POUs\F_WakeShakeErrorExempt_Tests.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\FB_CloseRoofRequestRule_Tests.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="POUs\F_CloseRoofCause_Tests.TcPOU">
       <SubType>Code</SubType>
     </Compile>
