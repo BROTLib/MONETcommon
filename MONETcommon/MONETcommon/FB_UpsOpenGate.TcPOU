@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_UpsOpenGate" Id="{bb5817bd-9de2-4ded-82b6-a36add1646c1}" SpecialFunc="None">
+    <Declaration><![CDATA[// #320: may the roof be opened and the telescope be powered on? No I/O, called every scan by FB_MonetUpsWatchdog.
+// Only with a valid reading, on mains, and a battery that has been full again since the last time it was on battery (D2) or since
+// the PLC start (D4): bNotFull starts TRUE, every valid on-battery reading sets it, only a valid reading on mains at
+// fFullPercent or more clears it. A lost reading neither sets nor clears it. The level alone never sets it, so jitter
+// around the threshold does not block again. No valid reading for tLostClose (also since the PLC start) asks for a roof close.
+FUNCTION_BLOCK FB_UpsOpenGate
+VAR_INPUT
+	bEnable			: BOOL := TRUE;		// FALSE: eState disabled, nothing blocked, no close (the latch keeps following the readings)
+	bValid			: BOOL;				// FB_MonetUpsMonitor.bValid
+	bOnBattery		: BOOL;				// FB_MonetUpsMonitor.bOnBattery
+	bTriggered		: BOOL;				// FB_UpsShutdownRule.bTriggered
+	fCapacity		: LREAL;			// FB_MonetUpsMonitor.fCapacity, %
+	fFullPercent	: LREAL := 100.0;	// full from here on (the capacity comes in 0.1 % steps)
+	tLostClose		: TIME := T#30S;	// no valid reading this long asks for a close (the monitor itself waits 30 s before bValid drops)
+END_VAR
+VAR_OUTPUT
+	eState			: E_UpsState;
+	bNotFull		: BOOL := TRUE;
+	bOpenBlocked	: BOOL;				// roof open and power-on refused
+	bLostClose		: BOOL;				// the roof is to be closed because the reading is lost
+END_VAR
+VAR
+	tonLost			: TON;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF bTriggered THEN
+	bNotFull := TRUE;
+ELSIF bValid THEN
+	IF bOnBattery THEN
+		bNotFull := TRUE;
+	ELSIF fCapacity >= fFullPercent - 0.05 THEN
+		bNotFull := FALSE;
+	END_IF
+END_IF
+tonLost(IN := NOT bValid, PT := tLostClose);
+bLostClose := tonLost.Q AND bEnable;
+IF NOT bEnable THEN
+	eState := E_UpsState.disabled;
+ELSIF bTriggered THEN
+	eState := E_UpsState.on_battery;
+ELSIF bLostClose THEN
+	eState := E_UpsState.lost_close;
+ELSIF NOT bValid THEN
+	eState := E_UpsState.lost;
+ELSIF bNotFull THEN
+	eState := E_UpsState.recharging;
+ELSE
+	eState := E_UpsState.ok;
+END_IF
+bOpenBlocked := eState <> E_UpsState.ok AND eState <> E_UpsState.disabled;]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

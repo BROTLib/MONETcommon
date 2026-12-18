@@ -95,6 +95,7 @@ error, axis error (Az/El/Der) and cabinet over-temperature, plus the MQTT watchd
     there at the start (E-stop still pressed, no phase) does not set the request until it has gone and comes back, and a
     reboot after a real power loss does not close the roof by itself. With several causes the arming waits for the first scan
     with none.
+  - **Clears by itself (#321, plan `iag/specs/plans/2026-12-17-monetcommon-roof-hold-and-auto-clear.md`):** the latch is `FB_CloseRoofRequestRule`.A reset with no cause still clears at once. Otherwise the request clears when no cause has been active for `tCloseRoofQuiet` (default 60 s) and the roof reports closed (`bRoofClosed`, MAIN passes `RoofControl.State = E_RoofState.closed`); every scan with a cause restarts the time, and so does a manual interval (`SuspendAutomatic`). Clearing never opens the roof. Default `bRoofClosed` FALSE keeps the clearing by reset only. Axis errors still need the telescope `reset`; hydraulics, E-stop, safety error and mains clear by themselves after their own reset.
   - Logged: an ERROR with the causes when it latches (`F_CloseRoofCause`, `sCloseRoofCause`), a HINT when a reset clears
     it; published as `electronics/base` `CloseRoofRequest` and `CloseRoofCause`.
 - **`MAIN` (per site, proposed):** a new `bRoofCloseOnErrorEnable : BOOL := TRUE` (switch for test runs) and, after the

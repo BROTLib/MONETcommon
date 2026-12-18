@@ -19,7 +19,7 @@
     <Company>IAG</Company>
     <Released>false</Released>
     <Title>MONETcommon</Title>
-    <ProjectVersion>0.37.0</ProjectVersion>
+    <ProjectVersion>0.38.0</ProjectVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="E_CommandDecision.TcDUT">
@@ -140,6 +140,15 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="FB_MonetUpsMonitor.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_CloseRoofRequestRule.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="E_UpsState.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_UpsOpenGate.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="FB_UpsShutdownRule.TcPOU">
