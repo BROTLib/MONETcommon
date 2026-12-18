@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
   <POU Name="FB_MonetPendantControl" Id="{e2b10f6c-d16d-4403-9ebe-8d8a369c8dbd}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_MonetPendantControl
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_MonetPendantControl IMPLEMENTS BROTLib.I_PendantStatus
 VAR_INPUT
 	eTelescopeMode		: E_TelescopeMode;
 	// #24 step 6: the concrete block stays, the pendant also calls Stop() and reads bError, which I_MirrorCovers does not carry
@@ -270,6 +270,16 @@ CASE SEL(nSelectionStable >= 5 AND nSelectionStable <= 8 AND NOT bManual, nSelec
 END_CASE
 ]]></ST>
     </Implementation>
+    <Property Name="Selector" Id="{9e962349-d451-478e-bb71-fcc9f60a02e3}">
+      <Declaration><![CDATA[// I_PendantStatus: the program selector as read in the last scan (0 = disconnected or selector at 0), for the HMI.
+PROPERTY Selector : UINT]]></Declaration>
+      <Get Name="Get" Id="{f4a028d2-acfb-4c3b-a195-350d2b55c896}">
+        <Declaration><![CDATA[]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[Selector := nSelection;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
     <Method Name="_Nudge" Id="{3c1f5a7e-8d24-4b6a-9e51-6a0d2b7c4f19}">
       <Declaration><![CDATA[// #177: automatic mode, selector 5-8, enable button held: nudge the sky-frame pointing offset of the telescope (7 elevation,
 // 8 azimuth, 6 derotator) or step the focus target (5). Never writes Enable/Move* of an axis.
