@@ -37,6 +37,8 @@ VAR
 	bSafetyIn		: BOOL;	// SafetyHandling.error
 	bMainReadyIn	: BOOL := TRUE;	// PowerMonitoring.phaseOK (MAIN: bMainReady := ready)
 	bRoofClosedIn	: BOOL;	// #321: RoofControl.State = closed (SetRoofClosed), default FALSE = not wired, only a reset clears the close request
+	bPowerOnBlockedIn	: BOOL;	// #320: FB_MonetUpsWatchdog.bOpenBlocked (SetPowerOnBlocked)
+	sPowerOnBlockedReasonIn	: STRING(127);
 	tCloseRoofQuietIn	: TIME := T#60S;	// #321: tCloseRoofQuiet of the telescope (SetCloseRoofQuiet)
 	stMotion		: BROTLib.ST_MotionConfig;	// stMotion of the telescope under test (SetMotion), default = the struct defaults (#24 step 2c)
 	fElevationMoveVelocityIn	: LREAL := 5.0;	// the deprecated alias input (SetElevationMoveVelocity), default = its old default; MONETS MAIN passes 3.0
@@ -195,6 +197,8 @@ ELSE
 		fElevationMoveVelocity := fElevationMoveVelocityIn,
 		nTimeDivisor := nTimeDivisor,
 		bRoofClosed := bRoofClosedIn,
+		bPowerOnBlocked := bPowerOnBlockedIn,
+		sPowerOnBlockedReason := sPowerOnBlockedReasonIn,
 		tCloseRoofQuiet := tCloseRoofQuietIn);
 END_IF
 fbCovers(stOut := stCoverOut);	// after the telescope, as MAIN calls CoverControl(); only the travel model (SetCoverTravelScans) runs in it
@@ -347,6 +351,20 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[fbCovers.nMockTravelScans := nScans;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetPowerOnBlocked" Id="{8cb974f8-0be8-4475-9838-597e93b0b3df}">
+      <Declaration><![CDATA[// #320: the UPS handling refuses the power-on (bPowerOnBlocked, sPowerOnBlockedReason of the telescope). Default FALSE.
+METHOD SetPowerOnBlocked
+VAR_INPUT
+	bValue	: BOOL;
+	sReason	: STRING(127);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bPowerOnBlockedIn := bValue;
+sPowerOnBlockedReasonIn := sReason;
 ]]></ST>
       </Implementation>
     </Method>

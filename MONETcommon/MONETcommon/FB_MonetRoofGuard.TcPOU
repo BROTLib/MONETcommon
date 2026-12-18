@@ -7,11 +7,17 @@
 // 2026-12-17, dome_open from pyobs failed silently until a reset. Close, Stop and Reset are never refused.
 // Call it every scan with the request (the same condition as the MAIN's Close()) and its causes; MAIN's own calls (watchdogs,
 // close on error) go to the roof itself, not through this block.
+// #320: Open() is also refused while bOpenBlocked (FB_MonetUpsWatchdog: no valid UPS reading, UPS on battery, battery not full
+// again) or bMqttLost (FB_MonetMqttWatchdog holds the roof closed); the reason is logged. Wire the HMI roof to this block too
+// (Hmi(ipRoof := RoofGuard)), or it bypasses all of this.
 FUNCTION_BLOCK FB_MonetRoofGuard IMPLEMENTS I_Roof
 VAR_INPUT
 	iRoof			: I_Roof;	// the roof
 	bCloseRequested	: BOOL;				// the roof is being held closed
 	sCause			: STRING(127);		// why (FB_MonetTelescopeControl.sCloseRoofCause)
+	bOpenBlocked	: BOOL;				// #320: FB_MonetUpsWatchdog.bOpenBlocked
+	sOpenBlockedReason	: STRING(127);	// #320: FB_MonetUpsWatchdog.sOpenBlockedReason
+	bMqttLost		: BOOL;				// #320: FB_MonetMqttWatchdog.bTriggered
 END_VAR
 VAR_OUTPUT
 	nRefused		: UDINT;			// open requests refused since the start
@@ -49,6 +55,19 @@ IF bCloseRequested THEN
 	sMessage := 'MQTT dome_open refused: roof close requested, it clears by itself once the cause is gone and the roof is closed, or send reset';
 	IF LEN(sCause) > 0 THEN
 		sMessage := CONCAT(CONCAT(sMessage, ' (cause: '), CONCAT(sCause, ')'));
+	END_IF
+	ADSLOGSTR(ADSLOG_MSGTYPE_WARN OR ADSLOG_MSGTYPE_LOG, '%s', sMessage);
+	IF fbComm <> 0 THEN
+		fbComm.PublishLog(level := 'WARNING', message := sMessage);
+	END_IF
+	RETURN;
+END_IF
+IF bOpenBlocked OR bMqttLost THEN
+	nRefused := nRefused + 1;
+	IF bOpenBlocked THEN
+		sMessage := CONCAT('Roof open refused: ', sOpenBlockedReason);
+	ELSE
+		sMessage := 'Roof open refused: the MQTT connection is lost, the roof is held closed';
 	END_IF
 	ADSLOGSTR(ADSLOG_MSGTYPE_WARN OR ADSLOG_MSGTYPE_LOG, '%s', sMessage);
 	IF fbComm <> 0 THEN
