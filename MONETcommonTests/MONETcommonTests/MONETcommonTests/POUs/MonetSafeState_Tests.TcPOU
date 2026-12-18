@@ -35,6 +35,11 @@ Roof_Request_On_Safety_Error();
 Roof_Request_On_Power_Failure();
 No_Roof_Request_On_Focus_Error();
 Roof_Request_Is_Armed_After_The_Start();
+Roof_Request_Clears_By_Itself_After_Power_Failure();
+Roof_Request_Waits_For_The_Roof_After_Estop();
+Roof_Request_After_Axis_Error_Needs_The_Reset();
+Roof_Request_After_Hydraulics_Reset_Clears_By_Itself();
+Roof_Request_Quiet_Time_Restarts_After_Manual();
 ]]></ST>
     </Implementation>
     <Method Name="Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place" Id="{f533c953-e643-4316-8d3d-4e35919c0034}">
@@ -2386,6 +2391,363 @@ IF nCycles >= 3 THEN
 		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the cause after the arming sets the request'));
 		AssertTrue(Condition := FIND(rig.fbTel.sCloseRoofCause, 'mains not ready') > 0, Message := 'the request names the mains');
 		F_Note(bFailed := NOT (FIND(rig.fbTel.sCloseRoofCause, 'mains not ready') > 0), sText := CONCAT(sTest, 'the request names the mains'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Roof_Request_Clears_By_Itself_After_Power_Failure" Id="{da479a58-afbf-4034-b43c-f944bf69450b}">
+      <Declaration><![CDATA[// #321: after a power failure the request clears by itself once the mains are back, the quiet time is over and the roof is closed:
+// no telescope reset. While the cause is still active it stays, also with the roof closed.
+METHOD PRIVATE Roof_Request_Clears_By_Itself_After_Power_Failure
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Roof_Request_Clears_By_Itself_After_Power_Failure');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 22 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_Clears_By_Itself_After_Power_Failure: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+	rig.SetRoofClosed(TRUE);
+	rig.SetCloseRoofQuiet(T#0S);
+END_IF
+sTest := 'Roof_Request_Clears_By_Itself_After_Power_Failure: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// one step every 3 scans: the cause or the reset of the step before has been scanned
+IF nCycles >= 3 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'no request without a cause');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'no request without a cause'));
+		rig.SetMainReady(FALSE);
+		nStep := 10;
+	10:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the power failure sets the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the power failure sets the request'));
+		rig.SetMainReady(TRUE);
+		nStep := 20;
+	20:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the request clears by itself, no reset');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the request clears by itself, no reset'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Roof_Request_Waits_For_The_Roof_After_Estop" Id="{8dc790b4-33e4-48a3-96b9-5da185167fe7}">
+      <Declaration><![CDATA[// #321: E-stop released, quiet time over, roof not closed: the request stays; it clears in the scan the roof reports closed.
+METHOD PRIVATE Roof_Request_Waits_For_The_Roof_After_Estop
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Roof_Request_Waits_For_The_Roof_After_Estop');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 23 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_Waits_For_The_Roof_After_Estop: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+	rig.SetCloseRoofQuiet(T#0S);
+END_IF
+sTest := 'Roof_Request_Waits_For_The_Roof_After_Estop: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// one step every 3 scans: the cause or the reset of the step before has been scanned
+IF nCycles >= 3 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		rig.SetEstop(TRUE);
+		nStep := 10;
+	10:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the E-stop sets the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the E-stop sets the request'));
+		rig.SetEstop(FALSE);
+		nStep := 20;
+	20:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the roof is not closed: the request stays');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the roof is not closed: the request stays'));
+		rig.SetRoofClosed(TRUE);
+		nStep := 30;
+	30:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the roof is closed: the request clears');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the roof is closed: the request clears'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Roof_Request_After_Axis_Error_Needs_The_Reset" Id="{048933a6-eac6-4d92-88a8-380f7a0ef2a6}">
+      <Declaration><![CDATA[// #321: an axis error is latched in the axis: the request does not clear by itself, however long and with the roof closed;
+// the telescope reset clears the error and the request.
+METHOD PRIVATE Roof_Request_After_Axis_Error_Needs_The_Reset
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Roof_Request_After_Axis_Error_Needs_The_Reset');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 24 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_After_Axis_Error_Needs_The_Reset: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+	rig.SetRoofClosed(TRUE);
+	rig.SetCloseRoofQuiet(T#0S);
+END_IF
+sTest := 'Roof_Request_After_Axis_Error_Needs_The_Reset: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// one step every 3 scans: the cause or the reset of the step before has been scanned
+IF nCycles >= 3 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		rig.InjectElevationError(16#4550);
+		nStep := 10;
+	10:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the elevation error sets the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the elevation error sets the request'));
+		nStep := 20;
+	20:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'it does not clear while the axis error is latched');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'it does not clear while the axis error is latched'));
+		rig.fbTel.Reset();
+		nStep := 30;
+	30:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the reset clears the error and the request');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the reset clears the error and the request'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Roof_Request_After_Hydraulics_Reset_Clears_By_Itself" Id="{76cefad7-097a-4f9a-b4d7-0bbad2cb5cf2}">
+      <Declaration><![CDATA[// #321: the hydraulics error goes with the HalfBROT reset; after it the request clears by itself (roof closed, quiet time over),
+// without a second telescope reset (before #321 it stayed latched until one).
+METHOD PRIVATE Roof_Request_After_Hydraulics_Reset_Clears_By_Itself
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Roof_Request_After_Hydraulics_Reset_Clears_By_Itself');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 25 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_After_Hydraulics_Reset_Clears_By_Itself: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+	rig.SetRoofClosed(TRUE);
+	rig.SetCloseRoofQuiet(T#0S);
+END_IF
+sTest := 'Roof_Request_After_Hydraulics_Reset_Clears_By_Itself: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// one step every 3 scans: the cause or the reset of the step before has been scanned
+IF nCycles >= 3 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		rig.fbBrakeHyd.InjectError();
+		nStep := 10;
+	10:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the hydraulics error sets the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the hydraulics error sets the request'));
+		rig.fbBrakeHyd.Reset();
+		nStep := 20;
+	20:
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'cleared by itself after the hydraulics reset');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'cleared by itself after the hydraulics reset'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Roof_Request_Quiet_Time_Restarts_After_Manual" Id="{022650c0-a1cb-4f54-99f7-43cb59bab103}">
+      <Declaration><![CDATA[// #321: a manual interval restarts the quiet time: in the first automatic scan after it the request is not cleared (a cause may
+// have come and gone unseen), in the next one it is.
+METHOD PRIVATE Roof_Request_Quiet_Time_Restarts_After_Manual
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Roof_Request_Quiet_Time_Restarts_After_Manual');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 26 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'Roof_Request_Quiet_Time_Restarts_After_Manual: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+	rig.SetRoofClosed(TRUE);
+	rig.SetCloseRoofQuiet(T#0S);
+END_IF
+sTest := 'Roof_Request_Quiet_Time_Restarts_After_Manual: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// one step every 3 scans: the cause or the reset of the step before has been scanned
+IF nCycles >= 3 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		rig.SetMainReady(FALSE);
+		nStep := 10;
+	10:
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the power failure sets the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the power failure sets the request'));
+		rig.SetManual(TRUE);
+		nStep := 20;
+	20:
+		rig.SetMainReady(TRUE);
+		nStep := 30;
+	30:
+		rig.SetManual(FALSE);
+		rig.Scan();
+		AssertTrue(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the first automatic scan after manual keeps the request');
+		F_Note(bFailed := NOT (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the first automatic scan after manual keeps the request'));
+		rig.Scan();
+		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the next one clears it');
+		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the next one clears it'));
 		nStep := 99;
 		TEST_FINISHED();
 	END_CASE
