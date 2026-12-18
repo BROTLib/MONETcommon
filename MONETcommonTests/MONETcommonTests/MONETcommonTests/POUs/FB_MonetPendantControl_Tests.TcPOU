@@ -40,8 +40,34 @@ Auto_Held_Direction_Ramps();
 Auto_Unwired_Telescope_Does_Not_Fault();
 Off_Mode_Writes_Nothing();
 Manual_To_Auto_Releases_Move_And_Keeps_Enable();
+Selector_Property_Follows_The_Selector();
 ]]></ST>
     </Implementation>
+    <Method Name="Selector_Property_Follows_The_Selector" Id="{18ba3e30-0fd8-43b4-b8a6-5919889ce29b}">
+      <Declaration><![CDATA[// I_PendantStatus.Selector (BROTLib contract 1.6): the BCD value as read, also with the key off and at 0.
+METHOD PRIVATE Selector_Property_Follows_The_Selector
+VAR
+	fbComm	: FB_NullComm;
+	fbP		: FB_MonetPendantProbe(comm := fbComm);
+	nSel	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Selector_Property_Follows_The_Selector');
+fbP.bKey := FALSE;
+FOR nSel := 0 TO 15 DO
+	fbP.nSel := nSel;
+	fbP();
+	AssertEquals_UINT(Expected := nSel, Actual := fbP.Selector, Message := CONCAT('selector ', UINT_TO_STRING(nSel)));
+END_FOR
+fbP.bKey := TRUE;
+fbP.nSel := 7;
+fbP();
+AssertEquals_UINT(Expected := 7, Actual := fbP.Selector, Message := 'key on');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="Auto_Does_Not_Write_Enable_Or_Move" Id="{b1c2d3e4-0001-4a5b-8c6d-7e8f90a1b201}">
       <Declaration><![CDATA[// #177: automatic mode, selector 7, enable button released: the pendant must not write Enable/Move* (the bug of the issue)
 METHOD PRIVATE Auto_Does_Not_Write_Enable_Or_Move
