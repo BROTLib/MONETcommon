@@ -40,6 +40,7 @@ Roof_Request_Waits_For_The_Roof_After_Estop();
 Roof_Request_After_Axis_Error_Needs_The_Reset();
 Roof_Request_After_Hydraulics_Reset_Clears_By_Itself();
 Roof_Request_Quiet_Time_Restarts_After_Manual();
+PowerOn_Is_Refused_While_The_Ups_Blocks();
 ]]></ST>
     </Implementation>
     <Method Name="Hydraulics_Error_While_Tracking_Ramps_Then_Parks_In_Place" Id="{f533c953-e643-4316-8d3d-4e35919c0034}">
@@ -2748,6 +2749,89 @@ IF nCycles >= 3 THEN
 		rig.Scan();
 		AssertFalse(Condition := rig.fbTel.bCloseRoofRequest, Message := 'the next one clears it');
 		F_Note(bFailed := (rig.fbTel.bCloseRoofRequest), sText := CONCAT(sTest, 'the next one clears it'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_CASE
+END_IF
+
+IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PowerOn_Is_Refused_While_The_Ups_Blocks" Id="{e650380a-6b6b-4ece-b0a0-bcb147eb54db}">
+      <Declaration><![CDATA[// #320: with bPowerOnBlocked (the UPS handling) a power-on is refused before the cover command: bPowerFailure, nothing commanded, the
+// telescope stays parked, one log line per refused Init (also the second, when TCSpowerEvent has no edge); unblocked it starts.
+METHOD PRIVATE PowerOn_Is_Refused_While_The_Ups_Blocks
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('PowerOn_Is_Refused_While_The_Ups_Blocks');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 27 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		AssertTrue(Condition := FALSE, Message := 'no router memory for the rig');
+		F_Note(bFailed := TRUE, sText := 'PowerOn_Is_Refused_While_The_Ups_Blocks: no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
+sTest := 'PowerOn_Is_Refused_While_The_Ups_Blocks: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+// the clock first (step 0), then one step every 10 scans
+IF nStep = 0 OR nCycles >= 10 THEN
+	nCycles := 0;
+	CASE nStep OF
+	0:
+		IF rig.ClockValid THEN
+			rig.SetPowerOnBlocked(TRUE, 'UPS: test');
+			rig.WatchLog('refused: UPS: test');
+			rig.fbTel.Init();
+			nStep := 10;
+			nCycles := 0;
+		END_IF
+	10:
+		AssertTrue(Condition := rig.fbTel.bPowerFailure AND rig.fbTel.bIsParked AND NOT rig.fbTel.bPowerActive, Message := 'refused: power failure, stays parked');
+		F_Note(bFailed := NOT (rig.fbTel.bPowerFailure AND rig.fbTel.bIsParked AND NOT rig.fbTel.bPowerActive), sText := CONCAT(sTest, 'refused: power failure, stays parked'));
+		AssertTrue(Condition := rig.fbCovers.nOpenCalls = 0 AND NOT (rig.fbElev.bEnable OR rig.fbAzim.bEnable OR rig.fbDero.bEnable), Message := 'nothing was commanded');
+		F_Note(bFailed := NOT (rig.fbCovers.nOpenCalls = 0 AND NOT (rig.fbElev.bEnable OR rig.fbAzim.bEnable OR rig.fbDero.bEnable)), sText := CONCAT(sTest, 'nothing was commanded'));
+		AssertTrue(Condition := rig.LogHits = 1, Message := 'one log line for the first refusal');
+		F_Note(bFailed := NOT (rig.LogHits = 1), sText := CONCAT(sTest, 'one log line for the first refusal'));
+		rig.fbTel.Init();
+		nStep := 20;
+	20:
+		AssertTrue(Condition := rig.LogHits = 2, Message := 'a second refused Init is logged too');
+		F_Note(bFailed := NOT (rig.LogHits = 2), sText := CONCAT(sTest, 'a second refused Init is logged too'));
+		rig.SetPowerOnBlocked(FALSE, '');
+		rig.fbTel.Init();
+		nStep := 30;
+	30:
+		AssertFalse(Condition := rig.fbTel.bPowerFailure, Message := 'not blocked: no power failure');
+		F_Note(bFailed := (rig.fbTel.bPowerFailure), sText := CONCAT(sTest, 'not blocked: no power failure'));
+		AssertTrue(Condition := rig.fbCovers.nOpenCalls > 0, Message := 'the power-on opens the covers');
+		F_Note(bFailed := NOT (rig.fbCovers.nOpenCalls > 0), sText := CONCAT(sTest, 'the power-on opens the covers'));
 		nStep := 99;
 		TEST_FINISHED();
 	END_CASE

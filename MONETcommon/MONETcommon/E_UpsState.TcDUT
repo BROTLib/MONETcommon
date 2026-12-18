@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <DUT Name="E_UpsState" Id="{97cfa0c9-43d0-4987-b363-52fbf33ef7d2}">
+    <Declaration><![CDATA[// #320: what FB_UpsOpenGate / FB_MonetUpsWatchdog make of the UPS readings. The first match of this list wins.
+{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_UpsState :
+(
+	disabled := 0,		// the UPS handling is switched off: nothing parked, closed or refused
+	on_battery := 1,	// FB_UpsShutdownRule triggered: park, close the roof, refuse open and power-on
+	lost_close := 2,	// no valid reading for tLostClose: close the roof (and park), refuse open and power-on
+	lost := 3,			// no valid reading (since the PLC start, or shorter than tLostClose): refuse open and power-on
+	recharging := 4,	// the battery has not been full since the last on-battery reading or the PLC start: refuse open and power-on
+	ok := 5				// valid, on mains, full: allowed
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

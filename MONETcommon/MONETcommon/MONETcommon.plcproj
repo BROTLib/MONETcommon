@@ -145,6 +145,12 @@
     <Compile Include="FB_CloseRoofRequestRule.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="E_UpsState.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_UpsOpenGate.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="FB_UpsShutdownRule.TcPOU">
       <SubType>Code</SubType>
     </Compile>

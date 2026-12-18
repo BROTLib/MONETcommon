@@ -65,6 +65,12 @@ VAR_INPUT
 	// #155: SafetyHandling.error, wired in MAIN. FALSE (default) means the safety block of the brake is not enforced.
 	bSafetyError		: BOOL;
 
+	// #320: FB_MonetUpsWatchdog.bOpenBlocked / sOpenBlockedReason (no valid UPS reading, on battery, battery not full again). TRUE
+	// refuses every power-on (Init(), power=1, the HMI, the local power-on): bPowerFailure, nothing moves, the telescope stays parked,
+	// one log line per refused Init. Default FALSE = no UPS handling at this site.
+	bPowerOnBlocked		: BOOL;
+	sPowerOnBlockedReason	: STRING(127);
+
 	// Test seam (plan decision 4): every long timeout of this telescope (600 s, 2 min, 12 h) is divided by it. Production
 	// leaves it at 1. Per instance, because TcUnit runs all suites in the same PLC cycles.
 
@@ -314,6 +320,7 @@ VAR
 	sCloseRoofCauseNow		: STRING(127);	// the causes active in this scan
 	CloseRoofNotArmedEvent	: FB_EventLog;
 	sCloseRoofNotArmedMessage	: STRING(255);
+	sPowerOnBlockedLog		: STRING(255);	// #320
 	// #113: no power-on has completed since the PLC start; its axis error is the expected Wake&Shake fault
 	bFirstPowerOnPending	: BOOL := TRUE;
 	bErrorParkExempt		: BOOL;	// one scan, logged
@@ -1761,6 +1768,20 @@ ELSIF bError THEN
 ELSIF fbCovers.Error THEN
 	bPowerFailure := TRUE;
 	TCSpowerEvent.OnMessage := 'failure: cover error (reset the covers, then power=1)';
+	bPowerActive := FALSE;
+// #320: no power-on while the UPS handling refuses it (no valid reading, on battery, battery not full again). Before the cover
+// command, so nothing opens. TCSpowerEvent logs only the rising edge of bPowerFailure, so a refusal while it is already TRUE
+// (a second power=1) is logged here.
+ELSIF bPowerOnBlocked THEN
+	sPowerOnBlockedLog := CONCAT('power refused: ', sPowerOnBlockedReason);
+	IF bPowerFailure THEN
+		ADSLOGSTR(ADSLOG_MSGTYPE_ERROR OR ADSLOG_MSGTYPE_LOG, '%s', sPowerOnBlockedLog);
+		IF fbComm <> 0 THEN
+			fbComm.PublishLog(level := 'ERROR', message := sPowerOnBlockedLog);
+		END_IF
+	END_IF
+	bPowerFailure := TRUE;
+	TCSpowerEvent.OnMessage := CONCAT('refused: ', sPowerOnBlockedReason);
 	bPowerActive := FALSE;
 ELSE
 	bPowerFailure := FALSE;		

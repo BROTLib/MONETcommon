@@ -451,3 +451,16 @@ Call both in every scan, the watchdog after the telescope. A UPS that cannot be 
 itself; one last seen on battery still does. Nothing is reopened or powered on when the mains come back.
 Telemetry: `power`/`ups` (`Valid`, `OnBattery`, `RuntimeMinutes`, `BatteryCapacity`, every 10 s) and
 `electronics`/`base`/`UPSWatchdog`.
+
+### Open gate and lost reading (#320)
+
+`FB_MonetUpsWatchdog` also decides whether the roof may be opened and the telescope powered on (`FB_UpsOpenGate`, `E_UpsState`).
+Both need a valid reading on mains and a battery that is full again (`fFullPercent`, default 100 %) since the last on-battery
+reading or the PLC start; a lost reading neither releases nor blocks the latch. Outputs `bOpenBlocked` and `sOpenBlockedReason`
+go to `FB_MonetRoofGuard` (`bOpenBlocked`, `sOpenBlockedReason`, also `bMqttLost`) and to `FB_MonetTelescopeControl`
+(`bPowerOnBlocked`, `sPowerOnBlockedReason`: the power-on fails with `bPowerFailure`, nothing moves, one log line per refused
+`Init()`). No valid reading for `tLostClose` (30 s on top of the monitor's own 30 s) closes the roof and parks the telescope
+(automatic mode only, as `iTelescope` is); the reading coming back reopens nothing. `bEnable` FALSE switches all of it off, so a
+site that wires it to a variable which is TRUE again at every PLC start can disable the handling for one session. Inputs and
+outputs not wired keep the behaviour of before. Telemetry: `electronics`/`base`/`UPSState`, `UPSOpenBlocked`,
+`UPSOpenBlockedReason`, `UPSHandling`. Plan: `iag/specs/plans/2026-12-17-monetcommon-roof-hold-and-auto-clear.md` (section 4).

@@ -10,6 +10,7 @@
 // Safety_Sequence_Runs_Again_After_A_Plc_Stop: the start-up sequence after a plain PLC Stop/Start (#300), same probe.
 // BrakeKey_*: the brake release with the cabinet brake-clear key (#302), only with the covers open except with the
 // maintenance override. Here because no further suite loads on the runtime.
+// Ups_Gate_*, Ups_Watchdog_*, RoofGuard_*: #320, the open gate of the UPS (FB_UpsOpenGate) and the refusal in FB_MonetRoofGuard; a further suite does not fit the test runtime.
 // Ups_*: the SNMP codec and the on-battery rule of FB_MonetUpsMonitor / FB_MonetUpsWatchdog; here for the same reason.
 FUNCTION_BLOCK FB_MonetTempSensor_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
@@ -28,6 +29,13 @@ Ups_Replies_Are_Decoded();
 Ups_Triggers_On_Battery_After_The_Grace_Time_Or_Low_Runtime();
 Ups_Holds_Until_The_Mains_Are_Back();
 Ups_Parks_Without_Repeating_On_A_Parked_Telescope();
+Ups_Gate_Blocks_Until_Full_After_Start_And_Battery();
+Ups_Gate_Lost_Reading_Neither_Releases_Nor_Blocks();
+Ups_Gate_Asks_For_A_Close_After_The_Lost_Time();
+Ups_Gate_Disabled_Blocks_Nothing_But_Follows_The_Readings();
+Ups_Watchdog_Closes_The_Roof_On_A_Lost_Reading();
+Ups_Watchdog_Reports_The_Battery_And_Disabled_Does_Nothing();
+RoofGuard_Refuses_Open_While_The_Ups_Blocks_Or_Mqtt_Is_Lost();
 Mid_Scale_Is_Valid();
 Wire_Break_Is_Invalid();
 Over_Range_Is_Invalid();
@@ -658,6 +666,176 @@ AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeRelease, Message := '
 AssertEquals_BOOL(Expected := FALSE, Actual := fbCab.bBrakeOverride, Message := 'back to remote: bBrakeOverride');
 TEST_FINISHED();
 ]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Gate_Blocks_Until_Full_After_Start_And_Battery" Id="{7ce2eca2-9f0b-4a29-98cf-903a66b0e88b}">
+      <Declaration><![CDATA[// FB_UpsOpenGate: no reading at the start and every on-battery reading block open and power-on until a valid reading on mains shows 100.0 %; no hysteresis afterwards
+METHOD PRIVATE Ups_Gate_Blocks_Until_Full_After_Start_And_Battery
+VAR
+	fbG	: MONETcommon.FB_UpsOpenGate;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Gate_Blocks_Until_Full_After_Start_And_Battery');
+fbG(bEnable := TRUE, bValid := FALSE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.lost AND fbG.bOpenBlocked, Message := 'no reading at the start: lost, blocked');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 95.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.recharging AND fbG.bOpenBlocked, Message := '95.0 %: recharging');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 99.9, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.bOpenBlocked, Message := '99.9 %: still blocked');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.ok AND NOT fbG.bOpenBlocked, Message := '100.0 %: ok');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 99.9, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.ok, Message := 'jitter below full on mains does not block again');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := TRUE, bTriggered := False, fCapacity := 99.8, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.recharging AND fbG.bOpenBlocked, Message := 'one on-battery reading blocks');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 96.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.bOpenBlocked, Message := 'mains back at 96 %: blocked');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.ok, Message := 'full again: ok');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Gate_Lost_Reading_Neither_Releases_Nor_Blocks" Id="{35f5817e-a618-4217-80df-3fb3cc151cb1}">
+      <Declaration><![CDATA[// FB_UpsOpenGate: a lost reading blocks but does not clear or set the not-full latch
+METHOD PRIVATE Ups_Gate_Lost_Reading_Neither_Releases_Nor_Blocks
+VAR
+	fbG	: MONETcommon.FB_UpsOpenGate;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Gate_Lost_Reading_Neither_Releases_Nor_Blocks');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.ok, Message := 'full');
+fbG(bEnable := TRUE, bValid := FALSE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.lost AND fbG.bOpenBlocked AND NOT fbG.bLostClose, Message := 'lost: blocked, not yet closing');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.ok, Message := 'a full reading before and after the loss: ok at once');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := TRUE, bTriggered := False, fCapacity := 96.0, fFullPercent := 100.0, tLostClose := T#1H);
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 96.0, fFullPercent := 100.0, tLostClose := T#1H);
+fbG(bEnable := TRUE, bValid := FALSE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 96.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.recharging, Message := 'not full before the loss: still not full after it');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.ok, Message := 'full: ok');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Gate_Asks_For_A_Close_After_The_Lost_Time" Id="{1805c747-0b08-4e33-bdc8-141ab942b1e4}">
+      <Declaration><![CDATA[// FB_UpsOpenGate: no valid reading for tLostClose asks for a roof close (also since the PLC start); the reading back ends it
+METHOD PRIVATE Ups_Gate_Asks_For_A_Close_After_The_Lost_Time
+VAR
+	fbG	: MONETcommon.FB_UpsOpenGate;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Gate_Asks_For_A_Close_After_The_Lost_Time');
+fbG(bEnable := TRUE, bValid := FALSE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := NOT fbG.bLostClose, Message := 'not before the time');
+fbG(bEnable := TRUE, bValid := FALSE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#0S);
+AssertTrue(Condition := fbG.bLostClose AND fbG.eState = MONETcommon.E_UpsState.lost_close AND fbG.bOpenBlocked, Message := 'after the time');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#0S);
+AssertTrue(Condition := NOT fbG.bLostClose AND fbG.eState = MONETcommon.E_UpsState.ok, Message := 'reading back and full: no close, ok');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Gate_Disabled_Blocks_Nothing_But_Follows_The_Readings" Id="{d5bd6c5a-a0ad-4b0f-a07c-ae19cd0da1f9}">
+      <Declaration><![CDATA[// FB_UpsOpenGate: bEnable FALSE blocks nothing and asks for no close; the latch keeps following, so enabling after an outage does not release a half-empty battery
+METHOD PRIVATE Ups_Gate_Disabled_Blocks_Nothing_But_Follows_The_Readings
+VAR
+	fbG	: MONETcommon.FB_UpsOpenGate;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Gate_Disabled_Blocks_Nothing_But_Follows_The_Readings');
+fbG(bEnable := FALSE, bValid := FALSE, bOnBattery := False, bTriggered := False, fCapacity := 100.0, fFullPercent := 100.0, tLostClose := T#0S);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.disabled AND NOT fbG.bOpenBlocked AND NOT fbG.bLostClose, Message := 'disabled: nothing');
+fbG(bEnable := FALSE, bValid := TRUE, bOnBattery := TRUE, bTriggered := False, fCapacity := 90.0, fFullPercent := 100.0, tLostClose := T#1H);
+fbG(bEnable := FALSE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 96.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.disabled AND NOT fbG.bOpenBlocked, Message := 'still disabled');
+fbG(bEnable := TRUE, bValid := TRUE, bOnBattery := False, bTriggered := False, fCapacity := 96.0, fFullPercent := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbG.eState = MONETcommon.E_UpsState.recharging AND fbG.bOpenBlocked, Message := 'enabled on a half-empty battery: blocked');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Watchdog_Closes_The_Roof_On_A_Lost_Reading" Id="{889765aa-6df3-4446-995a-fdfd4a4ff903}">
+      <Declaration><![CDATA[// FB_MonetUpsWatchdog: no reading for tLostClose closes the roof in every scan and refuses open with a reason; the reading back stops it and reopens nothing
+METHOD PRIVATE Ups_Watchdog_Closes_The_Roof_On_A_Lost_Reading
+VAR
+	comm	: FB_NullComm;
+	fbWd	: MONETcommon.FB_MonetUpsWatchdog(comm := comm);
+	fbRoof	: FB_RoofMock;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Watchdog_Closes_The_Roof_On_A_Lost_Reading');
+fbWd(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#60S, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#1H);
+AssertTrue(Condition := fbWd.bOpenBlocked AND NOT fbWd.bLostClose AND fbRoof.nCloseCalls = 0, Message := 'lost, within the time: blocked, no close');
+fbWd(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#60S, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#0S);
+fbWd(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#60S, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#0S);
+AssertTrue(Condition := fbWd.bLostClose AND fbRoof.nCloseCalls = 2, Message := 'lost for the time: close in every scan');
+AssertTrue(Condition := FIND(fbWd.sOpenBlockedReason, 'no reading') > 0, Message := 'the reason names the missing reading');
+fbWd(bValid := TRUE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#60S, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#0S);
+AssertTrue(Condition := NOT fbWd.bLostClose AND NOT fbWd.bOpenBlocked AND fbRoof.nCloseCalls = 2, Message := 'reading back and full: no more close, not blocked');
+AssertTrue(Condition := fbRoof.nOpenCalls = 0, Message := 'nothing was reopened');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Watchdog_Reports_The_Battery_And_Disabled_Does_Nothing" Id="{d1ac9c99-3cce-46b3-9881-0fb2f3d7eaf4}">
+      <Declaration><![CDATA[// FB_MonetUpsWatchdog: the reason of a refusal after an outage names the battery; bEnable FALSE does not park, close or refuse
+METHOD PRIVATE Ups_Watchdog_Reports_The_Battery_And_Disabled_Does_Nothing
+VAR
+	comm	: FB_NullComm;
+	fbWd	: MONETcommon.FB_MonetUpsWatchdog(comm := comm);
+	fbOff	: MONETcommon.FB_MonetUpsWatchdog(comm := comm);
+	fbRoof	: FB_RoofMock;
+	fbRoof2	: FB_RoofMock;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Watchdog_Reports_The_Battery_And_Disabled_Does_Nothing');
+fbWd(bValid := TRUE, bOnBattery := TRUE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#1H, bEnable := TRUE, fCapacity := 97.0, tLostClose := T#1H);
+fbWd(bValid := TRUE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#60S, bEnable := TRUE, fCapacity := 95.9, tLostClose := T#1H);
+AssertTrue(Condition := fbWd.bOpenBlocked AND fbWd.eState = MONETcommon.E_UpsState.recharging, Message := 'after an outage at 95.9 %: recharging, blocked');
+AssertTrue(Condition := FIND(fbWd.sOpenBlockedReason, '95.9') > 0, Message := 'the reason shows the battery');
+fbOff(bValid := FALSE, bOnBattery := TRUE, nRuntimeMin := 1, iRoof := fbRoof2, tGrace := T#0S, bEnable := FALSE, fCapacity := 10.0, tLostClose := T#0S);
+fbOff(bValid := FALSE, bOnBattery := TRUE, nRuntimeMin := 1, iRoof := fbRoof2, tGrace := T#0S, bEnable := FALSE, fCapacity := 10.0, tLostClose := T#0S);
+AssertTrue(Condition := fbRoof2.nCloseCalls = 0 AND NOT fbOff.bOpenBlocked AND NOT fbOff.bLostClose AND NOT fbOff.bTriggered AND fbOff.eState = MONETcommon.E_UpsState.disabled, Message := 'disabled: no close, no refusal');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="RoofGuard_Refuses_Open_While_The_Ups_Blocks_Or_Mqtt_Is_Lost" Id="{5096ddc5-db8c-43f6-8867-22ab49b3c0f7}">
+      <Declaration><![CDATA[// FB_MonetRoofGuard (#320): bOpenBlocked and bMqttLost refuse Open() with a reason in the log; Close is forwarded
+METHOD PRIVATE RoofGuard_Refuses_Open_While_The_Ups_Blocks_Or_Mqtt_Is_Lost
+VAR
+	fbRoof	: FB_RoofMock;
+	fbComm	: FB_LogRecordingComm;
+	fbGuard	: MONETcommon.FB_MonetRoofGuard(comm := fbComm);
+	bOk	: BOOL;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('RoofGuard_Refuses_Open_While_The_Ups_Blocks_Or_Mqtt_Is_Lost');
+fbGuard(iRoof := fbRoof, bCloseRequested := FALSE, sCause := '', bOpenBlocked := TRUE, sOpenBlockedReason := 'UPS: battery 95.9 %, full is 100 %', bMqttLost := FALSE);
+bOk := fbGuard.Open();
+AssertTrue(Condition := NOT bOk AND fbRoof.nOpenCalls = 0, Message := 'blocked: not forwarded');
+AssertTrue(Condition := fbComm.nCount = 1 AND FIND(fbComm.aMessage[1], 'Roof open refused') > 0 AND FIND(fbComm.aMessage[1], 'battery 95.9') > 0, Message := 'one line with the reason');
+fbGuard(iRoof := fbRoof, bCloseRequested := FALSE, sCause := '', bOpenBlocked := FALSE, sOpenBlockedReason := '', bMqttLost := TRUE);
+bOk := fbGuard.Open();
+AssertTrue(Condition := NOT bOk AND fbRoof.nOpenCalls = 0 AND fbGuard.nRefused = 2, Message := 'the MQTT watchdog holds: refused');
+bOk := fbGuard.Close();
+AssertTrue(Condition := fbRoof.nCloseCalls = 1, Message := 'Close is forwarded');
+fbGuard(iRoof := fbRoof, bCloseRequested := FALSE, sCause := '', bOpenBlocked := FALSE, sOpenBlockedReason := '', bMqttLost := FALSE);
+bOk := fbGuard.Open();
+AssertTrue(Condition := bOk AND fbRoof.nOpenCalls = 1, Message := 'nothing blocks: forwarded');
+TEST_FINISHED();]]>
+</ST>
       </Implementation>
     </Method>
   </POU>
