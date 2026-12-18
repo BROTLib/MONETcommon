@@ -84,6 +84,11 @@ VAR_INPUT
 	fDerotatorTrackMargin	: LREAL := 1.0;
 	fAzimuthTrackTimeCap	: LREAL := 14400.0;
 	fDerotatorTrackTimeCap	: LREAL := 14400.0;
+
+	// #321: the roof reports closed (MAIN: RoofControl.State = E_RoofState.closed). Default FALSE keeps the clearing by bReset only.
+	bRoofClosed			: BOOL := FALSE;
+	// #321: how long no cause must have been active before the request clears by itself (with bRoofClosed).
+	tCloseRoofQuiet		: TIME := T#60S;
 END_VAR
 VAR_OUTPUT
 	fDerotatorSign		: LREAL := 1.0;	// derotator
@@ -117,10 +122,6 @@ VAR_OUTPUT
 	// Why bCloseRoofRequest was set: the causes of the rising edge that set it (F_CloseRoofCause), empty while the request is clear.
 	// Logged, and published with the request, so a roof that stays closed against an open command can be explained.
 	sCloseRoofCause		: STRING(127);
-	// #321: the roof reports closed (MAIN: RoofControl.State = E_RoofState.closed). Default FALSE keeps the clearing by bReset only.
-	bRoofClosed			: BOOL := FALSE;
-	// #321: how long no cause must have been active before the request clears by itself (with bRoofClosed).
-	tCloseRoofQuiet		: TIME := T#60S;
 
 	// #24 step 5 (aim 3): the command requests of this block. Until 0.14.x the inherited inputs bPower, bGoHome, bPark, bTrack,
 	// bGoto, bSlew, bStop, bReset were written by this block (set by the methods, cleared when a command ended); now the inputs
