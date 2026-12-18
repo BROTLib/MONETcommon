@@ -36,6 +36,8 @@ VAR
 	bEstopIn		: BOOL;	// SafetyHandling.estop
 	bSafetyIn		: BOOL;	// SafetyHandling.error
 	bMainReadyIn	: BOOL := TRUE;	// PowerMonitoring.phaseOK (MAIN: bMainReady := ready)
+	bRoofClosedIn	: BOOL;	// #321: RoofControl.State = closed (SetRoofClosed), default FALSE = not wired, only a reset clears the close request
+	tCloseRoofQuietIn	: TIME := T#60S;	// #321: tCloseRoofQuiet of the telescope (SetCloseRoofQuiet)
 	stMotion		: BROTLib.ST_MotionConfig;	// stMotion of the telescope under test (SetMotion), default = the struct defaults (#24 step 2c)
 	fElevationMoveVelocityIn	: LREAL := 5.0;	// the deprecated alias input (SetElevationMoveVelocity), default = its old default; MONETS MAIN passes 3.0
 END_VAR
@@ -191,7 +193,9 @@ ELSE
 		bMainReady := bMainReadyIn,
 		stMotion := stMotion,
 		fElevationMoveVelocity := fElevationMoveVelocityIn,
-		nTimeDivisor := nTimeDivisor);
+		nTimeDivisor := nTimeDivisor,
+		bRoofClosed := bRoofClosedIn,
+		tCloseRoofQuiet := tCloseRoofQuietIn);
 END_IF
 fbCovers(stOut := stCoverOut);	// after the telescope, as MAIN calls CoverControl(); only the travel model (SetCoverTravelScans) runs in it
 fbElev(stIn := stElIn, bMonitorDriveState := bMonitorDrives, fbCovers := fbCovers, fbBrake := fbBrakeHyd);
@@ -343,6 +347,30 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[fbCovers.nMockTravelScans := nScans;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetRoofClosed" Id="{63e28c88-428a-462e-ae3c-868cf118da46}">
+      <Declaration><![CDATA[// #321: the roof reports closed (MAIN: RoofControl.State = E_RoofState.closed). Default FALSE.
+METHOD SetRoofClosed
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bRoofClosedIn := bValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetCloseRoofQuiet" Id="{ad5ea9ca-5249-4a9d-86b4-2d16f18ad8ba}">
+      <Declaration><![CDATA[// #321: the quiet time of the close request (default T#60S); T#0S = over in the first scan without a cause
+METHOD SetCloseRoofQuiet
+VAR_INPUT
+	tValue	: TIME;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[tCloseRoofQuietIn := tValue;
 ]]></ST>
       </Implementation>
     </Method>

@@ -46,7 +46,7 @@ END_VAR
 END_IF
 IF bCloseRequested THEN
 	nRefused := nRefused + 1;
-	sMessage := 'MQTT dome_open refused: roof close requested, send reset once the cause is gone';
+	sMessage := 'MQTT dome_open refused: roof close requested, it clears by itself once the cause is gone and the roof is closed, or send reset';
 	IF LEN(sCause) > 0 THEN
 		sMessage := CONCAT(CONCAT(sMessage, ' (cause: '), CONCAT(sCause, ')'));
 	END_IF
