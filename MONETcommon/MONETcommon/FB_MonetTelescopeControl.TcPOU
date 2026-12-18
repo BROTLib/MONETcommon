@@ -109,13 +109,18 @@ VAR_OUTPUT
 	// in this library acts on it; the site MAIN closes the roof on it (behind its enable switch, only in automatic). Set by the
 	// serious error classes only: an Az/El/Der axis error, a hydraulics error, E-stop, safety error, power failure (NOT bMainReady).
 	// Not by the focus error or the software errors (bError) and not by bPowerFailure (a power-on failure). Latched on the rising
-	// edge of a cause, cleared by bReset once no cause is active. Armed by the first automatic scan without a cause: a cause that is
+	// edge of a cause. Cleared by bReset once no cause is active, or by itself (#321) once no cause has been active for
+	// tCloseRoofQuiet and bRoofClosed is TRUE. Armed by the first automatic scan without a cause: a cause that is
 	// active from the PLC start does not latch it (it is logged). Updated in every automatic scan; in manual (SuspendAutomatic)
 	// it keeps the value of the last automatic scan.
 	bCloseRoofRequest	: BOOL;
 	// Why bCloseRoofRequest was set: the causes of the rising edge that set it (F_CloseRoofCause), empty while the request is clear.
 	// Logged, and published with the request, so a roof that stays closed against an open command can be explained.
 	sCloseRoofCause		: STRING(127);
+	// #321: the roof reports closed (MAIN: RoofControl.State = E_RoofState.closed). Default FALSE keeps the clearing by bReset only.
+	bRoofClosed			: BOOL := FALSE;
+	// #321: how long no cause must have been active before the request clears by itself (with bRoofClosed).
+	tCloseRoofQuiet		: TIME := T#60S;
 
 	// #24 step 5 (aim 3): the command requests of this block. Until 0.14.x the inherited inputs bPower, bGoHome, bPark, bTrack,
 	// bGoto, bSlew, bStop, bReset were written by this block (set by the methods, cleared when a command ended); now the inputs
@@ -290,17 +295,20 @@ VAR
 	ErrorParkEvent			: FB_EventLog;
 	// #279: the park log, written in _LogEvents from bParkActive and eParkStage
 	fbParkLog				: FB_MonetParkLog;
-	// #24 step 7 PR 1 (D9): a cause of bCloseRoofRequest is active in this scan, and its value of the last automatic scan. The
-	// initial FALSE of bCloseRoofCauseLast means a cause already present at the PLC start (E-stop, no phase) sets the request
-	// (conservative, plan 8.7). To arm only after the start instead, initialise it with TRUE.
+	// #24 step 7 PR 1 (D9): a cause of bCloseRoofRequest is active in this scan, and its value of the last automatic scan.
+	// #321: the latch, the arming and the clearing are FB_CloseRoofRequestRule.
 	bCloseRoofCause			: BOOL;
 	bCloseRoofCauseLast		: BOOL := FALSE;
+	fbCloseRoofRule			: FB_CloseRoofRequestRule;
+	bCloseRoofHold			: BOOL;	// SuspendAutomatic ran: the quiet time of the rule restarts in the next automatic scan
 	CloseRoofRequestEvent	: FB_EventLog;
 	sCloseRoofMessage		: STRING(255);
+	sCloseRoofOffMessage	: STRING(127) := 'Roof close request cleared: the roof can be opened again';
+	CloseRoofGoneEvent		: FB_EventLog;
+	CloseRoofWaitEvent		: FB_EventLog;
 	// Arming after the PLC start: a cause that is already active in the first automatic scans (the phase monitor and the safety
 	// state are not settled, an error left from before the restart) must not latch the request, or every activation of the PLC
 	// would close the roof against all open commands until a reset. The request is armed by the first scan without any cause.
-	bCloseRoofArmed			: BOOL;
 	bCloseRoofNotArmed		: BOOL;	// a cause is active and the request is not armed yet (logged, nothing latched)
 	sCloseRoofCauseNow		: STRING(127);	// the causes active in this scan
 	CloseRoofNotArmedEvent	: FB_EventLog;
@@ -801,17 +809,21 @@ bCloseRoofCause := fbElevation.Error OR fbAzimuth.bError OR fbDerotator.bError O
 sCloseRoofCauseNow := F_CloseRoofCause(bElevationError := fbElevation.Error, bAzimuthError := fbAzimuth.bError,
 		bDerotatorError := fbDerotator.bError, bHydraulicsError := fbHydraulics.Error, bEstop := bEstopTriggered,
 		bSafetyError := bSafetyError, bMainNotReady := NOT bMainReady);
-// armed by the first scan without a cause; a cause present from the PLC start is only logged (CloseRoofNotArmedEvent)
-IF NOT bCloseRoofCause THEN
-	bCloseRoofArmed := TRUE;
-END_IF
-bCloseRoofNotArmed := bCloseRoofCause AND NOT bCloseRoofArmed;
-IF bResetActive AND NOT bCloseRoofCause THEN
-	bCloseRoofRequest := FALSE;
-END_IF
-IF bCloseRoofCause AND NOT bCloseRoofCauseLast AND bCloseRoofArmed THEN
-	bCloseRoofRequest := TRUE;
+// #321: latch, arming (a cause present from the PLC start is only logged, CloseRoofNotArmedEvent) and clearing are the rule:
+// bResetActive clears it at once while no cause is active; otherwise it clears by itself after tCloseRoofQuiet without a
+// cause once the roof reports closed. bCloseRoofHold restarts the quiet time after a manual interval (SuspendAutomatic).
+fbCloseRoofRule(bCause := bCloseRoofCause, bReset := bResetActive, bRoofClosed := bRoofClosed, bHoldTimer := bCloseRoofHold,
+		tQuiet := tCloseRoofQuiet, nDivisor := nTimeDivisor);
+bCloseRoofHold := FALSE;
+bCloseRoofRequest := fbCloseRoofRule.bRequest;
+bCloseRoofNotArmed := fbCloseRoofRule.bNotArmed;
+IF bCloseRoofRequest AND bCloseRoofCause AND NOT bCloseRoofCauseLast THEN
 	sCloseRoofCause := sCloseRoofCauseNow;
+END_IF
+IF fbCloseRoofRule.bClearedByReset THEN
+	sCloseRoofOffMessage := 'Roof close request cleared by reset: the roof can be opened again';
+ELSIF fbCloseRoofRule.bClearedByItself THEN
+	sCloseRoofOffMessage := 'Roof close request cleared: the cause is gone and the roof is closed, the roof can be opened again';
 END_IF
 IF NOT bCloseRoofRequest THEN
 	sCloseRoofCause := '';
@@ -2025,6 +2037,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[bSuspended := TRUE;	// X2: I_TelescopeStatus.Suspended
+bCloseRoofHold := TRUE;	// #321: a cause may have come and gone unseen, the quiet time of the close request restarts
 _RestorePointing();
 bLocalPowerOn := FALSE;
 bLocalPowerOnStart := FALSE;
@@ -2238,6 +2251,7 @@ fbTelemetry(comm := fbComm, stTelemetry := stTelemetry);
 // roof can see why (it is not part of the roof telemetry, which only knows the roof).
 fbComm.PublishBOOL('electronics', 'base', 'CloseRoofRequest', bCloseRoofRequest);
 fbComm.PublishString('electronics', 'base', 'CloseRoofCause', sCloseRoofCause);
+fbComm.PublishString('electronics', 'base', 'CloseRoofCauseNow', sCloseRoofCauseNow);
 ]]></ST>
       </Implementation>
     </Method>
@@ -2366,7 +2380,7 @@ END_VAR
         <ST><![CDATA[(* Event function blocks start here. *)
 // The roof close request (#24 D9): ERROR when it latches, with its causes; HINT when a reset clears it. Without it the site
 // MAIN holds the roof closed and every open command is undone with nothing in the log.
-sCloseRoofMessage := CONCAT('Roof close requested, open commands are overridden until a reset: ', sCloseRoofCause);
+sCloseRoofMessage := CONCAT('Roof close requested, open commands are overridden until the cause is gone and the roof is closed, or a reset: ', sCloseRoofCause);
 // A cause from the PLC start does not latch the request (armed by the first scan without a cause); say which it is.
 sCloseRoofNotArmedMessage := CONCAT('Roof close request not set: cause present since the PLC start, armed once it is gone: ', sCloseRoofCauseNow);
 CloseRoofNotArmedEvent(	Trigger := bCloseRoofNotArmed,
@@ -2380,8 +2394,18 @@ CloseRoofRequestEvent(	Trigger := bCloseRoofRequest,
 				Level := ADSLOG_MSGTYPE_ERROR,
 				FormatString := '%s',
 				OnMessage := sCloseRoofMessage,
-				OffMessage := 'Roof close request cleared: the roof can be opened again',
+				OffMessage := sCloseRoofOffMessage,
 				OffLevel := ADSLOG_MSGTYPE_HINT,
+				Comm := fbComm);
+CloseRoofGoneEvent(	Trigger := fbCloseRoofRule.bCauseGone,
+				Level := ADSLOG_MSGTYPE_HINT,
+				FormatString := '%s',
+				OnMessage := 'Roof close request: the cause is gone, it clears once the quiet time is over and the roof is closed',
+				Comm := fbComm);
+CloseRoofWaitEvent(	Trigger := fbCloseRoofRule.bWaitingForRoof,
+				Level := ADSLOG_MSGTYPE_WARN,
+				FormatString := '%s',
+				OnMessage := 'Roof close request kept: the roof is not closed, reset to clear it',
 				Comm := fbComm);
 
 TCSpowerEvent(	Trigger := bPowerFailure, 

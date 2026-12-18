@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_CloseRoofRequestRule" Id="{f254057d-5cde-4dee-b95f-42310a66f098}" SpecialFunc="None">
+    <Declaration><![CDATA[// The latch of the roof close request (#24 D9, #321). No I/O, called once per automatic scan by FB_MonetTelescopeControl.
+// Set on the rising edge of a cause once armed. Armed by the first scan without a cause: a cause that is active from the PLC
+// start does not latch it (bNotArmed). Cleared in one of two ways, only while no cause is active:
+//  - bReset (the operator's override), at once, whatever the roof does;
+//  - by itself: no cause for tQuiet and the roof reports closed (bRoofClosed). The quiet time restarts with every scan with a
+//    cause and while bHoldTimer is set (manual interval), so a dip of the mains or a flapping cause does not clear it early.
+// Clearing never opens the roof. Without bRoofClosed (default FALSE) only bReset clears, as before #321.
+FUNCTION_BLOCK FB_CloseRoofRequestRule
+VAR_INPUT
+	bCause			: BOOL;		// a cause is active in this scan
+	bReset			: BOOL;		// the reset of the telescope is active
+	bRoofClosed		: BOOL;		// the roof reports closed (both leaves at their closed switches)
+	bHoldTimer		: BOOL;		// restart the quiet time (the rule did not run in the scans before, e.g. manual mode)
+	tQuiet			: TIME := T#60S;
+	nDivisor		: UDINT := 1;	// test seam, as nTimeDivisor of the telescope
+END_VAR
+VAR_OUTPUT
+	bRequest			: BOOL;
+	bArmed				: BOOL;
+	bNotArmed			: BOOL;	// a cause is active and the request is not armed yet (nothing latched)
+	bCauseGone			: BOOL;	// request set and no cause active
+	bWaitingForRoof		: BOOL;	// quiet time over, the roof is not closed: only a reset clears it
+	bClearedByItself	: BOOL;	// one scan
+	bClearedByReset		: BOOL;	// one scan
+END_VAR
+VAR
+	bCauseLast		: BOOL;
+	tonQuiet		: FB_TimeoutTimer;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[bClearedByItself := FALSE;
+bClearedByReset := FALSE;
+IF NOT bCause THEN
+	bArmed := TRUE;
+END_IF
+bNotArmed := bCause AND NOT bArmed;
+bCauseGone := bRequest AND NOT bCause;
+tonQuiet(IN := bCauseGone AND NOT bHoldTimer, PT := tQuiet, nDivisor := nDivisor);
+// clear before set, so a new cause in the clearing scan wins (clearing needs NOT bCause, so it cannot clash)
+IF bCauseGone THEN
+	IF bReset THEN
+		bRequest := FALSE;
+		bClearedByReset := TRUE;
+	ELSIF tonQuiet.Q AND bRoofClosed THEN
+		bRequest := FALSE;
+		bClearedByItself := TRUE;
+	END_IF
+END_IF
+bWaitingForRoof := bRequest AND bCauseGone AND tonQuiet.Q AND NOT bRoofClosed;
+IF bCause AND NOT bCauseLast AND bArmed THEN
+	bRequest := TRUE;
+END_IF
+bCauseLast := bCause;]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
