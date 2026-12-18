@@ -35,6 +35,7 @@ Ups_Gate_Asks_For_A_Close_After_The_Lost_Time();
 Ups_Gate_Disabled_Blocks_Nothing_But_Follows_The_Readings();
 Ups_Watchdog_Closes_The_Roof_On_A_Lost_Reading();
 Ups_Watchdog_Reports_The_Battery_And_Disabled_Does_Nothing();
+Ups_Watchdog_Is_Quiet_While_The_First_Reading_Comes();
 RoofGuard_Refuses_Open_While_The_Ups_Blocks_Or_Mqtt_Is_Lost();
 Mid_Scale_Is_Valid();
 Wire_Break_Is_Invalid();
@@ -782,6 +783,38 @@ AssertTrue(Condition := FIND(fbWd.sOpenBlockedReason, 'no reading') > 0, Message
 fbWd(bValid := TRUE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, tGrace := T#60S, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#0S);
 AssertTrue(Condition := NOT fbWd.bLostClose AND NOT fbWd.bOpenBlocked AND fbRoof.nCloseCalls = 2, Message := 'reading back and full: no more close, not blocked');
 AssertTrue(Condition := fbRoof.nOpenCalls = 0, Message := 'nothing was reopened');
+TEST_FINISHED();]]>
+</ST>
+      </Implementation>
+    </Method>
+    <Method Name="Ups_Watchdog_Is_Quiet_While_The_First_Reading_Comes" Id="{78ceb7fc-5a44-4a01-9344-c8d4fb76abfb}">
+      <Declaration><![CDATA[// FB_MonetUpsWatchdog: no "no reading" warning in the log while the first reading comes after the PLC start (tStartQuiet),
+// but open stays refused; the warning comes once the time is over, or for a reading lost later
+METHOD PRIVATE Ups_Watchdog_Is_Quiet_While_The_First_Reading_Comes
+VAR
+	comm	: FB_LogRecordingComm;
+	comm2	: FB_LogRecordingComm;
+	fbWd	: MONETcommon.FB_MonetUpsWatchdog(comm := comm);
+	fbLate	: MONETcommon.FB_MonetUpsWatchdog(comm := comm2);
+	fbRoof	: FB_RoofMock;
+	fbRoof2	: FB_RoofMock;
+END_VAR]]>
+</Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Ups_Watchdog_Is_Quiet_While_The_First_Reading_Comes');
+fbWd(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, bEnable := TRUE, fCapacity := 0.0, tLostClose := T#1H, tStartQuiet := T#1H);
+fbWd(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, bEnable := TRUE, fCapacity := 0.0, tLostClose := T#1H, tStartQuiet := T#1H);
+AssertTrue(Condition := fbWd.bOpenBlocked AND FIND(fbWd.sOpenBlockedReason, 'no reading') > 0, Message := 'start, no reading yet: refused with the reason');
+AssertEquals_INT(Expected := 0, Actual := comm.nCount, Message := 'start, no reading yet: nothing in the log');
+fbWd(bValid := TRUE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#1H, tStartQuiet := T#1H);
+AssertTrue(Condition := NOT fbWd.bOpenBlocked AND fbWd.eState = MONETcommon.E_UpsState.ok, Message := 'first reading full: allowed');
+AssertEquals_INT(Expected := 0, Actual := comm.nCount, Message := 'first reading full: still nothing in the log');
+fbWd(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof, bEnable := TRUE, fCapacity := 100.0, tLostClose := T#1H, tStartQuiet := T#1H);
+AssertTrue(Condition := comm.nCount = 1 AND FIND(comm.aMessage[1], 'no reading') > 0, Message := 'lost after the first reading: the warning');
+
+fbLate(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof2, bEnable := TRUE, fCapacity := 0.0, tLostClose := T#1H, tStartQuiet := T#0S);
+fbLate(bValid := FALSE, bOnBattery := FALSE, nRuntimeMin := 60, iRoof := fbRoof2, bEnable := TRUE, fCapacity := 0.0, tLostClose := T#1H, tStartQuiet := T#0S);
+AssertTrue(Condition := comm2.nCount = 1 AND FIND(comm2.aMessage[1], 'no reading') > 0, Message := 'no reading when the time is over: the warning, once');
 TEST_FINISHED();]]>
 </ST>
       </Implementation>

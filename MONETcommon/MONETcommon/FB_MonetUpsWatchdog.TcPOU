@@ -24,6 +24,7 @@ VAR_INPUT
 	fCapacity		: LREAL;			// #320: FB_MonetUpsMonitor.fCapacity, %
 	fFullPercent	: LREAL := 100.0;	// #320: open and power-on need the battery at least this full after an outage or the PLC start
 	tLostClose		: TIME := T#30S;	// #320: no valid reading this long closes the roof (the monitor waits 30 s before bValid drops)
+	tStartQuiet		: TIME := T#20S;	// no "no reading" warning in the log for this long after the PLC start: the first poll takes a few s
 END_VAR
 VAR_OUTPUT
 	bTriggered		: BOOL;
@@ -41,6 +42,10 @@ VAR
 	eStateLast		: E_UpsState := E_UpsState.lost;
 	fCapacityLast	: LREAL;
 	bFirstScan		: BOOL := TRUE;
+	bStarting		: BOOL := TRUE;		// the PLC start, until a first state other than lost or tStartQuiet
+	bFirstLog		: BOOL;				// the first log line after the start: no INFO for ok
+	eStateLog		: E_UpsState := E_UpsState.lost;
+	tonStart		: TON;
 	sState			: STRING(15);
 	sMessage		: STRING(255);
 	sCapacity		: STRING(15);
@@ -74,7 +79,7 @@ IF bAct THEN
 	END_IF
 END_IF
 
-// the reason of a refusal, and a line in the log at every change of state
+// the reason of a refusal, at every change of state and from the first scan on (the refusal needs it at once)
 IF eState <> eStateLast OR fCapacity <> fCapacityLast OR bFirstScan THEN
 	sCapacity := REAL_TO_STRING(LREAL_TO_REAL(fCapacity));
 	CASE eState OF
@@ -97,29 +102,39 @@ IF eState <> eStateLast OR fCapacity <> fCapacityLast OR bFirstScan THEN
 		sOpenBlockedReason := '';
 		sState := 'ok';
 	END_CASE
-	IF eState <> eStateLast OR bFirstScan THEN
-		sMessage := '';
-		CASE eState OF
-		E_UpsState.lost:
-			sMessage := 'WARNING|UPS: no reading (relay, SNMP or TF6310 licence): roof open and power-on refused, the roof closes if it stays lost';
-		E_UpsState.lost_close:
-			sMessage := 'ERROR|UPS: no reading for too long: closing the roof, roof open and power-on refused';
-		E_UpsState.recharging:
-			sMessage := CONCAT('WARNING|', CONCAT(sOpenBlockedReason, ': roof open and power-on refused until full'));
-		E_UpsState.disabled:
-			sMessage := 'WARNING|UPS handling DISABLED: no park or close on battery, no full-battery or reading check';
-		E_UpsState.ok:
-			IF NOT bFirstScan THEN
-				sMessage := 'INFO|UPS: battery full, roof open and power-on allowed';
-			END_IF
-		END_CASE
-		IF LEN(sMessage) > 0 THEN
-			_Log(sMessage);
-		END_IF
-	END_IF
 	eStateLast := eState;
 	fCapacityLast := fCapacity;
 	bFirstScan := FALSE;
+END_IF
+
+// a line in the log at every change of state. At the PLC start the state is lost until the monitor's first reply: that is no
+// fault, so the log waits for the first other state, or for tStartQuiet with still no reading (then the warning as ever).
+tonStart(IN := bStarting, PT := tStartQuiet);
+IF bStarting AND (eState <> E_UpsState.lost OR tonStart.Q) THEN
+	bStarting := FALSE;
+	bFirstLog := TRUE;
+END_IF
+IF NOT bStarting AND (eState <> eStateLog OR bFirstLog) THEN
+	sMessage := '';
+	CASE eState OF
+	E_UpsState.lost:
+		sMessage := 'WARNING|UPS: no reading (relay, SNMP or TF6310 licence): roof open and power-on refused, the roof closes if it stays lost';
+	E_UpsState.lost_close:
+		sMessage := 'ERROR|UPS: no reading for too long: closing the roof, roof open and power-on refused';
+	E_UpsState.recharging:
+		sMessage := CONCAT('WARNING|', CONCAT(sOpenBlockedReason, ': roof open and power-on refused until full'));
+	E_UpsState.disabled:
+		sMessage := 'WARNING|UPS handling DISABLED: no park or close on battery, no full-battery or reading check';
+	E_UpsState.ok:
+		IF NOT bFirstLog THEN
+			sMessage := 'INFO|UPS: battery full, roof open and power-on allowed';
+		END_IF
+	END_CASE
+	IF LEN(sMessage) > 0 THEN
+		_Log(sMessage);
+	END_IF
+	eStateLog := eState;
+	bFirstLog := FALSE;
 END_IF
 // the switch is easy to forget: say so every hour while it is off
 tonDisabled(IN := NOT bEnable AND NOT tonDisabled.Q, PT := T#1H);
