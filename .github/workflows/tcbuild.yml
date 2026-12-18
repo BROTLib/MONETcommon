@@ -95,6 +95,26 @@ jobs:
           if ($LASTEXITCODE -gt 1) { exit $LASTEXITCODE }
           exit 0   # exit 1 = built with compile warnings: still a success, but the step would end with code 1
 
+      # The user-mode runtime (TcSystemServiceUm) is started once at boot by the scheduled task 'TwinCAT UmRT_Default'
+      # and nothing restarts it if it dies (it crashed in TcOsSys.dll on 2026-12-17). Without it `tctool run` returns 13
+      # and the job is green with the tests skipped. Start it here, and fail the job if it does not come up.
+      - name: Make sure the TwinCAT user-mode runtime is running
+        if: steps.same.outputs.same != 'true'
+        shell: powershell
+        run: |
+          $task = 'TwinCAT UmRT_Default'
+          if (Get-Process -Name TcSystemServiceUm -ErrorAction SilentlyContinue) { exit 0 }
+          Write-Host "::warning::TcSystemServiceUm is not running (crashed or stopped); starting the scheduled task '$task'"
+          # A task still marked Running without a process would ignore a second start (MultipleInstances = IgnoreNew).
+          if ((Get-ScheduledTask -TaskName $task).State -eq 'Running') { Stop-ScheduledTask -TaskName $task }
+          Start-ScheduledTask -TaskName $task
+          $deadline = (Get-Date).AddSeconds(60)
+          while (-not (Get-Process -Name TcSystemServiceUm -ErrorAction SilentlyContinue)) {
+            if ((Get-Date) -gt $deadline) { throw "TcSystemServiceUm did not start within 60 s after starting the task '$task'" }
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 10   # let the runtime open its ADS ports before tctool checks them
+
       # One tctool call: build the tests, then deploy them to the user-mode runtime and wait for TcUnit, in one XAE
       # session. `run` checks the license (an unexpired one) and the runtime first and returns 13 if the tests
       # cannot run: the build is checked either way, the job stays green with a warning (--skip-if-unavailable), and
