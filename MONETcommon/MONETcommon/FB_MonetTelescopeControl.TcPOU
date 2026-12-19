@@ -467,6 +467,7 @@ VAR
 	tofAxisTracking			: ARRAY[1..3] OF TOF;
 	// peak of the azimuth following error (arcsec) while tracking, logged every 60 s and at the end of the track
 	fAzTrackErrPeak			: LREAL;
+	fAzTrackEnvelopeUsed	: LREAL := 5.0;	// arcsec of the azimuth axis angle, set in _ReadAxes
 	tonAzTrackErrLog		: TON;
 	bAzTrackErrWas			: BOOL;
 END_VAR
@@ -1260,7 +1261,6 @@ END_IF]]></ST>
 METHOD PROTECTED _UpdateStatus
 VAR
 	nTrackIdx	: INT;
-	fEnvEl		: LREAL;
 	fAzErr		: LREAL;
 	bAzErrLog	: BOOL;
 END_VAR
@@ -1269,10 +1269,6 @@ END_VAR
         <ST><![CDATA[bSlewing := NOT bTracking AND (aAxis[2].bInMotion OR aAxis[2].bInRamp OR
 			aAxis[1].bInMotion OR aAxis[1].bInRamp OR
 			aAxis[3].bInMotion OR aAxis[3].bInRamp);
-
-// The azimuth envelope grows with 1 / cos(elevation), the elevation capped (cos is 0 at the zenith)
-fEnvEl := LIMIT(0.0, ABS(fbElevation.fbAxis.ActualPosition), fAzimuthTrackEnvelopeMaxEl);
-fbAzimuth.fbAxis.TrackEnvelope := fAzimuthTrackEnvelope / COS(fEnvEl * 3.14159265358979 / 180.0);
 
 // Peak of the azimuth following error while tracking, logged every 60 s and when the tracking ends
 IF bTrackActive OR bTracking THEN
@@ -1284,7 +1280,7 @@ bAzErrLog := tonAzTrackErrLog.Q OR (bAzTrackErrWas AND NOT (bTrackActive OR bTra
 bAzTrackErrWas := bTrackActive OR bTracking;
 IF bAzErrLog AND fAzTrackErrPeak > 0.0 THEN
 	fbComm.PublishLog(level := 'INFO', message := CONCAT(CONCAT(CONCAT(CONCAT(CONCAT('Azimuth track error peak ', LREAL_TO_FMTSTR(fAzTrackErrPeak, 1, FALSE)),
-		' arcsec, envelope '), LREAL_TO_FMTSTR(fbAzimuth.fbAxis.TrackEnvelope, 1, FALSE)), ' arcsec, el '), LREAL_TO_FMTSTR(fbElevation.fbAxis.ActualPosition, 1, FALSE)));
+		' arcsec, envelope '), LREAL_TO_FMTSTR(fAzTrackEnvelopeUsed, 1, FALSE)), ' arcsec, el '), LREAL_TO_FMTSTR(fbElevation.fbAxis.ActualPosition, 1, FALSE)));
 	fAzTrackErrPeak := 0.0;
 END_IF
 
@@ -2833,7 +2829,10 @@ aAxis[1].bInRamp := fbAzimuth.fbAxis.InRamp;
 aAxis[1].bHoming := fbAzimuth.fbAxis.Homing;
 aAxis[1].bStopping := fbAzimuth.fbAxis.Stopping;
 aAxis[1].bBusy := fbAzimuth.fbAxis.Busy;
-aAxis[1].bTracking := fbAzimuth.fbAxis.isTracking;
+// The azimuth flag is FB_Axis.isTracking with the envelope fAzimuthTrackEnvelope / cos(elevation), the elevation capped at
+// fAzimuthTrackEnvelopeMaxEl (cos is 0 at the zenith). FB_Axis.isTracking itself keeps its fixed TrackEnvelope (HMI gateway).
+fAzTrackEnvelopeUsed := fAzimuthTrackEnvelope / COS(LIMIT(0.0, ABS(fbElevation.fbAxis.ActualPosition), fAzimuthTrackEnvelopeMaxEl) * 3.14159265358979 / 180.0);
+aAxis[1].bTracking := fbAzimuth.fbAxis.Tracking AND ABS(fbAzimuth.fbAxis.Position - fbAzimuth.fbAxis.ActualPosition) < (fAzTrackEnvelopeUsed / 3600.0);
 aAxis[2].bStandStill := fbElevation.fbAxis.StandStill;
 aAxis[2].bStopDone := fbElevation.fbAxis.StopDone;
 aAxis[2].bInMotion := fbElevation.fbAxis.InMotion;
