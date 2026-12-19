@@ -458,6 +458,9 @@ VAR
 	bPointingRestored		: BOOL;
 	sPointingSource			: STRING(7) := 'default';	// default / stored / mqtt, published as POINTING.MODEL.SOURCE
 	bNoPointingLogged		: BOOL;
+	// A single axis drops its tracking flag for about 100 ms now and then (azimuth near the 5 arcsec envelope, seen 25 times in 20 s
+	// at alt 74 deg). Each dropout restarted the 5.5 s tracking delay, so bTracking never came and the telescope reported slewing.
+	tofAxisTracking			: ARRAY[1..3] OF TOF;
 END_VAR
 VAR CONSTANT
 	tWakeShakeWindow	: TIME := T#15M;	// #151: longest time the brake stays open for the Wake&Shake
@@ -1247,16 +1250,22 @@ END_IF]]></ST>
     <Method Name="_UpdateStatus" Id="{68178424-1a72-4d40-959d-aaac87d0f5c2}" FolderPath="internal methods\">
       <Declaration><![CDATA[// Hook of the template body (BROTLib#25 step 5.4, S2: the body of this block is the template text, the differences are in these methods). Motion and readiness status.
 METHOD PROTECTED _UpdateStatus
+VAR
+	nTrackIdx	: INT;
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[bSlewing := NOT bTracking AND (aAxis[2].bInMotion OR aAxis[2].bInRamp OR
 			aAxis[1].bInMotion OR aAxis[1].bInRamp OR
 			aAxis[3].bInMotion OR aAxis[3].bInRamp);
 
-// signal must be stable for 5500MS
-tonTrackingDelay(in := aAxis[2].bTracking AND
-			aAxis[1].bTracking AND
-			aAxis[3].bTracking,PT :=T#5500MS, Q => bTracking);
+// A dropout of an axis shorter than 500 MS does not count (tofAxisTracking holds the flag), the signal must then be stable for 5500MS
+FOR nTrackIdx := 1 TO 3 DO
+	tofAxisTracking[nTrackIdx](IN := aAxis[nTrackIdx].bTracking, PT := T#500MS);
+END_FOR
+tonTrackingDelay(in := tofAxisTracking[1].Q AND
+			tofAxisTracking[2].Q AND
+			tofAxisTracking[3].Q,PT :=T#5500MS, Q => bTracking);
 			
 _StopTxMonitor();
 			
