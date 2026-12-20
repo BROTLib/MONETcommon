@@ -205,6 +205,7 @@ VAR
 	// while no track is requested; during a track (bTrackActive or fbDerotator.Tracking) it is held until the derotator has locked on
 	// the track (bDerotatorOffsetLocked, #246) and then ramps at fDerotatorOffsetRate.
 	fDerotatorOffsetApplied	: LREAL;
+	bDerotatorOffsetRestored	: BOOL;	// _KeepDerotatorOffset has put the stored value back
 	bDerotatorOffsetLocked	: BOOL;	// #246: the derotator has locked on the current track once (isTracking); the offset ramp waits for it
 
 	// 2026-11-11 offset ramp (see fOffsetAcceleration): the elevation/azimuth offsets as applied to the target (fElevationOffset,
@@ -479,11 +480,13 @@ VAR PERSISTENT
 	nStopForcedCount			: UDINT;	// #96: stops that settled on the timeout without StopDone from every axis, should stay 0
 	stPointingStored			: BROTLib.ST_PointingTermSet;	// the last accepted set, valid while bPointingStored
 	bPointingStored				: BOOL;
+	fDerotatorOffsetStored		: LREAL;	// the derotator offset over a restart, see _KeepDerotatorOffset
 END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// The command model is in FB_BaseTelescopeControl (BROTLib 0.20.0, #25 step 5.4); this block fills in its hook methods.
 _RestorePointing();
+_KeepDerotatorOffset();
 SUPER^();
 ]]></ST>
     </Implementation>
@@ -2095,6 +2098,7 @@ END_VAR
       <Implementation><ST><![CDATA[bSuspended := TRUE;	// X2: I_TelescopeStatus.Suspended
 bCloseRoofHold := TRUE;	// #321: a cause may have come and gone unseen, the quiet time of the close request restarts
 _RestorePointing();
+_KeepDerotatorOffset();
 bLocalPowerOn := FALSE;
 bLocalPowerOnStart := FALSE;
 bLocalPark := FALSE;
@@ -2295,6 +2299,7 @@ stTelemetry.fAzimuthVelocity			:= fbAzimuth.Velocity;
 stTelemetry.fAzimuthCurrent				:= fAzimuthCurrent;
 stTelemetry.fAzimuthOffset				:= fAzimuthOffset;
 stTelemetry.fDerotatorOffset			:= fDerotatorOffset;	// #177
+stTelemetry.fDerotatorCurrent			:= fDerotatorCurrent;
 
 stTelemetry.fElevationCurrentSky		:= fElevationCurrentSky;
 stTelemetry.fAzimuthCurrentSky			:= fAzimuthCurrentSky;
@@ -3993,14 +3998,14 @@ _TrackInPlace := SQRT(EXPT(fDRa * COS(fNewDec * 0.017453292519943295), 2) + fDDe
     </Method>
     <Method Name="_ClearOffsets" Id="{7d2e9b40-1c6a-4f83-b5d7-3a9e0c8f1a62}" FolderPath="internal methods\">
       <Declaration><![CDATA[// #177: a new target starts without the pointing offsets of the previous one (the pendant nudges them in automatic mode).
+// The derotator offset is the angle of the instrument, not a pointing correction: it stays (_KeepDerotatorOffset).
 // Called only after an accepted move to a target that differs from the last one (and on the rising bGoto/bSlew/bTrack
 // edges), so the same target sent again keeps its offsets. Not for Home/Park/Init.
 METHOD PRIVATE _ClearOffsets
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[fElevationOffset := 0.0;
-fAzimuthOffset := 0.0;
-fDerotatorOffset := 0.0;]]></ST>
+fAzimuthOffset := 0.0;]]></ST>
       </Implementation>
     </Method>
     <Method Name="_NoteRejected" Id="{5b1d2a10-7c3e-4d52-9a61-0e4f8c2b7a14}" FolderPath="internal methods\">
@@ -4122,6 +4127,24 @@ FOR i := 1 TO stNew.nTerms DO
 	END_IF
 END_FOR
 _PublishPointing();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="_KeepDerotatorOffset" Id="{c7f3a1d8-5b24-4e69-9a0c-2f8d6b41e753}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// The derotator offset survives a restart: put the stored value back in the first scan, after that store every change.
+// Only a write of the offset changes it; no command clears it.
+METHOD PROTECTED _KeepDerotatorOffset
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT bDerotatorOffsetRestored THEN
+	bDerotatorOffsetRestored := TRUE;
+	fDerotatorOffset := fDerotatorOffsetStored;
+ELSIF fDerotatorOffset <> fDerotatorOffsetStored THEN
+	fDerotatorOffsetStored := fDerotatorOffset;
+	IF ipPersistentWriter <> 0 THEN
+		ipPersistentWriter.Request();
+	END_IF
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
