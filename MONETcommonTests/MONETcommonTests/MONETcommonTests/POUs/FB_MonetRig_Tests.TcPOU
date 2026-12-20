@@ -266,6 +266,7 @@ stSnap.fAzimuthVelocity := 10.0;
 stSnap.fAzimuthCurrent := 175.0;
 stSnap.fAzimuthOffset := 0.5;
 stSnap.fDerotatorOffset := 0.25;
+stSnap.fDerotatorCurrent := 123.5;
 stSnap.fElevationCurrentSky := 59.875;
 stSnap.fAzimuthCurrentSky := 175.25;
 stSnap.fRightAscensionCurrent := 150.5;
@@ -321,9 +322,10 @@ _Expect(rec := rec, sMismatch := sMismatch, nIndex := 42, sMethod := 'PublishLRE
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 43, sMethod := 'PublishLREAL', sTopic := 'POSITION.EQUATORIAL.HA_ICRS', fValue := 30.25, nValue := 0, sValue := '');
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 44, sMethod := 'PublishLREAL', sTopic := 'POSITION.EQUATORIAL.DEC_ICRS', fValue := -20.75, nValue := 0, sValue := '');
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 45, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.OFFSET', fValue := 0.25, nValue := 0, sValue := '');
+_Expect(rec := rec, sMismatch := sMismatch, nIndex := 46, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.CURRPOS', fValue := 123.5, nValue := 0, sValue := '');
 
-AssertEquals_INT(Expected := 45, Actual := rec.nCount, Message := 'one record is 44 publishes + the derotator offset (#177)');
-F_Note(bFailed := rec.nCount <> 45, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
+AssertEquals_INT(Expected := 46, Actual := rec.nCount, Message := 'one record is 44 publishes + the derotator offset (#177) and angle');
+F_Note(bFailed := rec.nCount <> 46, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
 AssertEquals_INT(Expected := 0, Actual := rec.nOtherAddress, Message := 'every publish goes to telescope/dome');
 F_Note(bFailed := rec.nOtherAddress <> 0, sText := CONCAT(sTest, 'a publish not to telescope/dome'));
 AssertEquals_STRING(Expected := '', Actual := sMismatch, Message := 'method, topic and value of every publish as in 0.12.0 (first mismatch)');
@@ -385,8 +387,8 @@ _Expect(rec := rec, sMismatch := sMismatch, nIndex := 31, sMethod := 'PublishLRE
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 32, sMethod := 'PublishINT', sTopic := 'POSITION.INSTRUMENTAL.AZ.ERROR_STATE', nValue := 16#4FFF, fValue := 0.0, sValue := '');
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 33, sMethod := 'PublishINT', sTopic := 'POSITION.INSTRUMENTAL.AZ.MOTION_STATE', nValue := 8, fValue := 0.0, sValue := '');
 
-AssertEquals_INT(Expected := 45, Actual := rec.nCount, Message := 'every branch publishes, the count stays 45');
-F_Note(bFailed := rec.nCount <> 45, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
+AssertEquals_INT(Expected := 46, Actual := rec.nCount, Message := 'every branch publishes, the count stays 46');
+F_Note(bFailed := rec.nCount <> 46, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
 AssertEquals_STRING(Expected := '', Actual := sMismatch, Message := 'the other branch of every condition (first mismatch)');
 F_Note(bFailed := sMismatch <> '', sText := CONCAT(sTest, CONCAT('first mismatch: ', sMismatch)));
 bDone := TRUE;
@@ -727,8 +729,8 @@ CASE nStep OF
 		rig.fbTel.SetDerotatorOffset(0.5);
 		nRejects0 := rig.fbTel.nCommandRejectCount;
 		bAccepted := rig.fbTel.Track(fRightAscension := 180.0, fDeclination := -80.0);
-		AssertTrue(Condition := rig.fbTel.AltitudeOffset = 0.0 AND rig.fbTel.AzimuthOffset = 0.0 AND rig.fbTel.DerotatorOffset = 0.0, Message := 'a new target clears the three offsets (#177)');
-		F_Note(bFailed := NOT (rig.fbTel.AltitudeOffset = 0.0 AND rig.fbTel.AzimuthOffset = 0.0 AND rig.fbTel.DerotatorOffset = 0.0), sText := CONCAT(sTest, 'a new target did not clear the offsets'));
+		AssertTrue(Condition := rig.fbTel.AltitudeOffset = 0.0 AND rig.fbTel.AzimuthOffset = 0.0 AND rig.fbTel.DerotatorOffset = 0.5, Message := 'a new target clears the pointing offsets (#177), the derotator offset stays');
+		F_Note(bFailed := NOT (rig.fbTel.AltitudeOffset = 0.0 AND rig.fbTel.AzimuthOffset = 0.0 AND rig.fbTel.DerotatorOffset = 0.5), sText := CONCAT(sTest, 'offsets after a new target'));
 		AssertTrue(Condition := bAccepted AND rig.fbTel.bGotoActive AND rig.fbTel.fRightAscension = 180.0 AND rig.fbTel.fDeclination = -80.0, Message := 'Track() while tracking is accepted and takes the new target');
 		F_Note(bFailed := NOT (bAccepted AND rig.fbTel.bGotoActive AND rig.fbTel.fRightAscension = 180.0 AND rig.fbTel.fDeclination = -80.0), sText := CONCAT(sTest, 'Track() while tracking is accepted and takes the new target'));
 		nStep := 30;

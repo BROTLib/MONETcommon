@@ -25,6 +25,7 @@ VAR
 	fbWriterReset	: FB_PersistentWriterStub;
 	fbModelPublish	: BROTLib.FB_PointingModelForward(AOFF := 0.1, BNP := 0.2, AN_A := 0.0, AE_A := 0.0, NPAE := 0.0, EOFF := 0.0, AN_E := 0.0, AE_E := 0.0, TF := 0.0);
 	fbWriterPublish	: FB_PersistentWriterStub;
+	fbWriterDero	: FB_PersistentWriterStub;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -42,6 +43,7 @@ Pointing_Missing_Term_Is_Zero();
 Pointing_Stored_Set_Of_Another_Model_Is_Ignored();
 Pointing_Reset_Forgets_The_Stored_Set();
 Pointing_Is_Published();
+Derotator_Offset_Is_Restored_And_Stored();
 ]]></ST>
     </Implementation>
     <Method Name="Emergency_Park_Logs_Commencing_Before_Progress" Id="{a6695d5c-93ba-4935-b884-838fe5739b92}">
@@ -205,6 +207,42 @@ pTel^.Offsets(fElevationValue => fEl, fAzimuthValue => fAz, fDerotatorValue => f
 AssertEquals_LREAL(Expected := 0.0, Actual := fEl, Delta := 1.0E-9, Message := 'elevation offset cleared');
 AssertEquals_LREAL(Expected := 0.0, Actual := fAz, Delta := 1.0E-9, Message := 'azimuth offset cleared');
 AssertEquals_LREAL(Expected := 0.01, Actual := fDero, Delta := 1.0E-9, Message := 'derotator offset kept');
+__DELETE(pTel);
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Derotator_Offset_Is_Restored_And_Stored" Id="{5a0c8e73-1d9f-4c26-8b47-e2f61a3d905c}">
+      <Declaration><![CDATA[// The stored value is put back once, then every change is stored and written, an unchanged one is not.
+METHOD PRIVATE Derotator_Offset_Is_Restored_And_Stored
+VAR
+	pTel		: POINTER TO FB_MonetTelescopeProbe;
+	fEl	: LREAL;
+	fAz	: LREAL;
+	fDero	: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Derotator_Offset_Is_Restored_And_Stored');
+pTel := __NEW(FB_MonetTelescopeProbe(comm := fbNull));
+IF pTel = 0 THEN
+	AssertTrue(FALSE, 'no memory for the probe');
+	TEST_FINISHED();
+	RETURN;
+END_IF
+pTel^.ipPersistentWriter := fbWriterDero;
+pTel^.StoreDerotatorOffset(fValue := 1.5);
+pTel^.KeepDerotatorOffset();
+pTel^.Offsets(fElevationValue => fEl, fAzimuthValue => fAz, fDerotatorValue => fDero);
+AssertEquals_LREAL(Expected := 1.5, Actual := fDero, Delta := 1.0E-9, Message := 'restored');
+pTel^.KeepDerotatorOffset();
+AssertEquals_UDINT(Expected := 0, Actual := fbWriterDero.nRequests, Message := 'nothing to write');
+pTel^.SetOffsets(fValue := 0.25);
+pTel^.KeepDerotatorOffset();
+pTel^.KeepDerotatorOffset();
+AssertEquals_UDINT(Expected := 1, Actual := fbWriterDero.nRequests, Message := 'one write per change');
+pTel^.Offsets(fElevationValue => fEl, fAzimuthValue => fAz, fDerotatorValue => fDero);
+AssertEquals_LREAL(Expected := 0.25, Actual := fDero, Delta := 1.0E-9, Message := 'the new value stays');
 __DELETE(pTel);
 TEST_FINISHED();
 ]]></ST>

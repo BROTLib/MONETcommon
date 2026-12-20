@@ -58,6 +58,7 @@ STRUCT
 	fAzimuthCurrent				: LREAL;	// fAzimuthCurrent
 	fAzimuthOffset				: LREAL;	// fAzimuthOffset
 	fDerotatorOffset			: LREAL;	// fDerotatorOffset (#177)
+	fDerotatorCurrent			: LREAL;	// fDerotatorCurrent (fbDerotator.fActualPosition)
 
 	// POSITION.HORIZONTAL / POSITION.EQUATORIAL
 	fElevationCurrentSky		: LREAL;	// fElevationCurrentSky

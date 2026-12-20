@@ -201,6 +201,9 @@ ELSE
 		sPowerOnBlockedReason := sPowerOnBlockedReasonIn,
 		tCloseRoofQuiet := tCloseRoofQuietIn);
 END_IF
+IF nScans = 0 THEN
+	fbTel.SetDerotatorOffset(0.0);	// the persistent offset of an earlier test run must not reach this one
+END_IF
 fbCovers(stOut := stCoverOut);	// after the telescope, as MAIN calls CoverControl(); only the travel model (SetCoverTravelScans) runs in it
 fbElev(stIn := stElIn, bMonitorDriveState := bMonitorDrives, fbCovers := fbCovers, fbBrake := fbBrakeHyd);
 fbAzim(stIn := stAzIn, bMonitorDriveState := bMonitorDrives, bBrakeOpen := fbBrakeHyd.BrakeOpen, bMockBrakeGate := TRUE);	// #277: the azimuth enable needs the shared brake, as in HalfBROT

@@ -79,6 +79,10 @@ and the log topic gets one line per changed term with the old and new value. Tel
 with an unknown term is not used (the `MAIN` values stay, an error is logged); a term the stored set does not have is 0.
 Without `ipPointing` the telescope reports **software error 16#33** and does not move.
 
+**Derotator offset.** `DerotatorOffset` is stored in the persistent data and put back after a restart or an
+activation. A new target does not clear it (the elevation and azimuth offsets are cleared); it keeps its value until
+it is written again.
+
 **Command inputs are edge-triggered and read-only (#24 step 5, breaking).** The inputs inherited from BROTLib's
 `FB_BaseTelescopeControl` (`bPower`, `bGoHome`, `bPark`, `bTrack`, `bGoto`, `bSlew`, `bStop`, `bReset`) are never written
 by the block. Their rising edge is a command, exactly like the method (`Init`, `Home`, `Park`, `Track`/`TrackRaDec`/
