@@ -88,6 +88,26 @@ bPointingStored := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="StoreDerotatorOffset" Id="{2e9b7c41-8a35-4d02-b6f1-93c4a5d0e817}">
+      <Declaration><![CDATA[// as if restored from the persistent data
+METHOD StoreDerotatorOffset
+VAR_INPUT
+	fValue	: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[fDerotatorOffsetStored := fValue;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="KeepDerotatorOffset" Id="{9d41f6a2-07bc-4b8e-a153-6c2e84f9d03b}">
+      <Declaration><![CDATA[METHOD KeepDerotatorOffset
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_KeepDerotatorOffset();
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="Stored" Id="{816bbd58-dbd1-4837-86eb-8df151ef4783}">
       <Declaration><![CDATA[METHOD Stored : BOOL
 ]]></Declaration>

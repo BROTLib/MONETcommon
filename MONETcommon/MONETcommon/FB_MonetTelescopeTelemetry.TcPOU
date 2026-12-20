@@ -2,7 +2,7 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
   <POU Name="FB_MonetTelescopeTelemetry" Id="{2bb35fc4-6038-4c3b-9fbc-4a0a5cbb7f0a}" SpecialFunc="None">
     <Declaration><![CDATA[// #24 step 4a: the MONET part of the telescope telemetry, moved unchanged out of FB_MonetTelescopeControl._SendTelemetry
-// (0.12.0). One call = one telemetry record: 44 publishes in a fixed order, the same topics, publish methods, value
+// (0.12.0). One call = one telemetry record: 46 publishes in a fixed order, the same topics, publish methods, value
 // expressions and conditions as before (pyobs/pybrotlib and Telegraf/InfluxDB depend on them). The values come from the
 // snapshot stTelemetry, which the telescope fills right before the call; the rate (500 ms moving, 1 s otherwise) and the
 // SUPER^._PublishTelemetry() before it stay in the telescope. No state.
@@ -154,6 +154,7 @@ comm.PublishLREAL('telescope', 'dome', 'POSITION.EQUATORIAL.DEC_ICRS', stTelemet
 
 (*#177: after the 44 fields of 0.12.0*)
 comm.PublishLREAL('telescope', 'dome', 'POSITION.INSTRUMENTAL.DEROT.OFFSET', stTelemetry.fDerotatorOffset);	// #177
+comm.PublishLREAL('telescope', 'dome', 'POSITION.INSTRUMENTAL.DEROT.CURRPOS', stTelemetry.fDerotatorCurrent);	// absolute derotator angle, offset included
 ]]></ST>
     </Implementation>
   </POU>
