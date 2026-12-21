@@ -804,6 +804,7 @@ VAR_INST
 	fNear		: LREAL;	// 0.5 deg towards the middle: reachable
 	nRefused0	: UDINT;
 	bResult		: BOOL;
+	iTel		: BROTLib.I_AltAzTelescope;	// the property path, as MQTT and the pendant write it (rig.fbTel.DerotatorOffset := is no input)
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -853,7 +854,8 @@ CASE nStep OF
 		bResult := rig.fbTel.SetDerotatorOffset(fFar);
 		AssertFalse(Condition := bResult, Message := 'SetDerotatorOffset refuses an offset out of reach');
 		F_Note(bFailed := bResult, sText := CONCAT(sTest, 'SetDerotatorOffset accepted an offset out of reach'));
-		rig.fbTel.DerotatorOffset := fFar;
+		iTel := rig.fbTel;
+		iTel.DerotatorOffset := fFar;
 		AssertEquals_LREAL(Expected := 0.0, Actual := rig.fbTel.DerotatorOffset, Delta := 1.0E-9, Message := 'the old offset stays (method and property)');
 		F_Note(bFailed := rig.fbTel.DerotatorOffset <> 0.0, sText := CONCAT(sTest, 'the refused offset was taken'));
 		AssertEquals_UDINT(Expected := nRefused0 + 2, Actual := rig.fbTel.nDerotatorOffsetRefusedCount, Message := 'both refusals counted');
