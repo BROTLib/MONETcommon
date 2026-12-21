@@ -10,6 +10,7 @@ VAR_INPUT
 	nMockStopScans	: UINT := 3;	// scans an MC_Stop takes until Done
 	nMockHomeScans	: UINT := 3;	// scans a homing takes
 	nMockDisableScans	: UINT := 1;	// scans MC_ExtSetPointGenDisable takes (BROTLib#101)
+	nMockStatusLagScans	: UINT;			// #343: scans the NC status (InMotion, StandStill) lags the start of a move behind Busy; 0 = none
 END_VAR
 VAR_OUTPUT
 	nStopEdges		: UINT;			// stop requests the telescope made (rising edges of StopAxis)
@@ -42,9 +43,10 @@ pBool := ADR(fbAxis.Calibrated);	pBool^ := fbCore.bCalibrated;
 pBool := ADR(fbAxis.HomeDone);		pBool^ := fbCore.bCalibrated;
 pBool := ADR(fbAxis.HomeActive);	pBool^ := fbCore.bHoming;
 pBool := ADR(fbAxis.Homing);		pBool^ := fbCore.bHoming;
-pBool := ADR(fbAxis.InMotion);		pBool^ := fbCore.bInMotion OR fbCore.bTrackActive OR fbCore.bCoast;
+fbCore.nStatusLagScans := nMockStatusLagScans;	// #343: configuration, used from the next call on
+pBool := ADR(fbAxis.InMotion);		pBool^ := fbCore.bStatusInMotion OR fbCore.bTrackActive OR fbCore.bCoast;
 pBool := ADR(fbAxis.isTracking);	pBool^ := fbCore.bTrackActive;
-pBool := ADR(fbAxis.StandStill);	pBool^ := fbCore.bStandStill AND NOT fbCore.bTrackActive AND NOT fbCore.bCoast;
+pBool := ADR(fbAxis.StandStill);	pBool^ := fbCore.bStatusStandStill AND NOT fbCore.bTrackActive AND NOT fbCore.bCoast;
 pBool := ADR(fbAxis.MoveDone);		pBool^ := fbCore.bMoveDone;
 pBool := ADR(fbAxis.Stopping);		pBool^ := fbCore.bStopping;
 pBool := ADR(fbAxis.StopDone);		pBool^ := fbCore.bStopDone;

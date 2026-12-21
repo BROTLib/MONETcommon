@@ -1685,16 +1685,25 @@ CASE eParkStage OF
 				eParkStage := E_ParkStage.wait_moves;
 		END_IF
 	E_ParkStage.wait_moves:
-		IF fbElevation.MoveDone THEN
+		// #343: start_move goes on with Busy, which the move block sets in the scan of the request, while bSlewing and bStopped come from
+		// the NC status, which shows the move only a few cycles later: NOT bSlewing alone took the park to disable_axes in its first
+		// scans (MONET/N 2026-12-21: 'Parking progress: 60' 0.3 s into a 20 s azimuth move). The stage now also waits until no axis is
+		// Busy: that covers the move from its request to its end, also a move that ends without MoveDone (aborted, error), so the park
+		// cannot hang here. MoveAxis is dropped per axis when its move is done, as in the goto and the slew (#225), and all three when
+		// the stage ends.
+		IF NOT fbElevation.Busy AND fbElevation.MoveDone THEN
 			fbElevation.MoveAxis := FALSE;
 		END_IF
-		IF fbAzimuth.MoveDone THEN
+		IF NOT fbAzimuth.Busy AND fbAzimuth.MoveDone THEN
 			fbAzimuth.MoveAxis := FALSE;
 		END_IF
-		IF fbDerotator.MoveDone THEN
+		IF NOT fbDerotator.Busy AND fbDerotator.MoveDone THEN
 			fbDerotator.MoveAxis := FALSE;
 		END_IF
-		IF NOT bSlewing THEN // all axis standstill
+		IF NOT fbElevation.Busy AND NOT fbAzimuth.Busy AND NOT fbDerotator.Busy AND NOT bSlewing AND bStopped THEN // all axis standstill
+			fbElevation.MoveAxis := FALSE;
+			fbAzimuth.MoveAxis := FALSE;
+			fbDerotator.MoveAxis := FALSE;
 			eParkStage := E_ParkStage.disable_axes;
 		END_IF
 	E_ParkStage.disable_axes:

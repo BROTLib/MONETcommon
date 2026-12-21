@@ -5,6 +5,7 @@
 // Cabinet_Over_Temp_Requests_Roof_Close: the cabinet temperature thresholds of MONETcommon.FB_MonetCabinetControl (BT1, driven
 // through FB_MonetCabinetProbe) and its bCloseRoofRequest (#24 D9); no telescope is passed, so nothing is parked.
 // Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs: FB_MonetCabinetControl as BROTLib.I_Cabinet (X1).
+// Cabinet_Publishes_The_Key_As_Local_Mode: the key as TELESCOPE.STATUS.LOCAL_MODE (#346).
 // Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge: the error lamp for the E-stop and the pending safety acknowledge (MONETN#84).
 // Safety_Items_Decode_The_Info_Blocks: FB_MonetSafetyHandling as BROTLib.I_SafetyDiagnostics (X4), driven through FB_MonetSafetyProbe.
 // Safety_Sequence_Runs_Again_After_A_Plc_Stop: the start-up sequence after a plain PLC Stop/Start (#300), same probe.
@@ -21,6 +22,8 @@ VAR
 	nRestartPhase	: INT;
 	bSawRestart		: BOOL;
 	tonSettleCheck	: TON;
+	// Cabinet_Publishes_The_Key_As_Local_Mode: a member, not a method variable, because its arrays are too large for the stack
+	localModeComm	: FB_RecordingComm;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -43,6 +46,7 @@ Over_Range_Is_Invalid();
 Recovers_After_Wire_Break();
 Cabinet_Over_Temp_Requests_Roof_Close();
 Cabinet_Reads_The_Key_And_Passes_The_Safety_Inputs();
+Cabinet_Publishes_The_Key_As_Local_Mode();
 Cabinet_Error_Lamp_Is_On_During_Estop_And_Acknowledge();
 Safety_Items_Decode_The_Info_Blocks();
 Safety_Sequence_Runs_Again_After_A_Plc_Stop();
@@ -316,6 +320,76 @@ fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyErro
 AssertTrue(Condition := ipCab.SafetyAckPending AND NOT ipCab.EstopActive AND NOT ipCab.SafetyError AND NOT ipCab.PendantActive, Message := 'only SafetyAckPending');
 fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE, bEstop := FALSE, bSafetyError := FALSE, bSafetyAckPending := FALSE, bPendantActive := TRUE);
 AssertTrue(Condition := ipCab.PendantActive AND NOT ipCab.EstopActive AND NOT ipCab.SafetyError AND NOT ipCab.SafetyAckPending, Message := 'only PendantActive');
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cabinet_Publishes_The_Key_As_Local_Mode" Id="{8cdf20de-0cc6-4229-988b-010576c2f1e2}">
+      <Declaration><![CDATA[// #346: TELESCOPE.STATUS.LOCAL_MODE (telescope/dome) is published in the first scan and at once when the key changes, 1 = Local,
+// 0 = Remote; not again in the next scan while the key stays (then only every 5 s with the temperature).
+METHOD PRIVATE Cabinet_Publishes_The_Key_As_Local_Mode
+VAR
+	fbCab	: FB_MonetCabinetProbe(comm := localModeComm);
+	i		: INT;
+	n		: INT;
+	nValue	: LINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cabinet_Publishes_The_Key_As_Local_Mode');
+
+// first scan, key on Remote: published once with 0
+localModeComm.Clear();
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE);
+n := 0;
+FOR i := 1 TO localModeComm.nCount DO
+	IF localModeComm.aTopic[i] = 'TELESCOPE.STATUS.LOCAL_MODE' THEN
+		n := n + 1;
+		nValue := localModeComm.aINT[i];
+		AssertEquals_STRING(Expected := 'PublishINT', Actual := localModeComm.aMethod[i], Message := 'first scan: published as INT');
+	END_IF
+END_FOR
+AssertEquals_INT(Expected := 1, Actual := n, Message := 'first scan: LOCAL_MODE published once');
+AssertEquals_LINT(Expected := 0, Actual := nValue, Message := 'key on Remote: LOCAL_MODE 0');
+AssertEquals_INT(Expected := 0, Actual := localModeComm.nOtherAddress, Message := 'LOCAL_MODE goes to telescope/dome');
+
+// key unchanged: no publish in the next scan
+localModeComm.Clear();
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE);
+n := 0;
+FOR i := 1 TO localModeComm.nCount DO
+	IF localModeComm.aTopic[i] = 'TELESCOPE.STATUS.LOCAL_MODE' THEN
+		n := n + 1;
+	END_IF
+END_FOR
+AssertEquals_INT(Expected := 0, Actual := n, Message := 'key unchanged: not published again in the next scan');
+
+// key to Local: published at once with 1
+localModeComm.Clear();
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := TRUE);
+n := 0;
+FOR i := 1 TO localModeComm.nCount DO
+	IF localModeComm.aTopic[i] = 'TELESCOPE.STATUS.LOCAL_MODE' THEN
+		n := n + 1;
+		nValue := localModeComm.aINT[i];
+	END_IF
+END_FOR
+AssertEquals_INT(Expected := 1, Actual := n, Message := 'key to Local: published at once');
+AssertEquals_LINT(Expected := 1, Actual := nValue, Message := 'key on Local: LOCAL_MODE 1');
+
+// key back to Remote: published at once with 0
+localModeComm.Clear();
+fbCab(fCabinetTempIn := 25.0, bKeyLocalIn := FALSE);
+n := 0;
+FOR i := 1 TO localModeComm.nCount DO
+	IF localModeComm.aTopic[i] = 'TELESCOPE.STATUS.LOCAL_MODE' THEN
+		n := n + 1;
+		nValue := localModeComm.aINT[i];
+	END_IF
+END_FOR
+AssertEquals_INT(Expected := 1, Actual := n, Message := 'key back to Remote: published at once');
+AssertEquals_LINT(Expected := 0, Actual := nValue, Message := 'key back on Remote: LOCAL_MODE 0');
+
 TEST_FINISHED();
 ]]></ST>
       </Implementation>
