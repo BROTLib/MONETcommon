@@ -58,6 +58,9 @@ VAR
 	brakeRefusedEvent		: FB_EventLog;
 	brakeOverrideEvent		: FB_EventLog;
 	commTimer 				: TON := (PT:=T#5S);
+	bCommDue				: BOOL;		// the 5-s telemetry is due in this scan
+	bLocalModeSent			: BOOL;		// #346: LOCAL_MODE was published at least once
+	bLocalModeLast			: BOOL;		// #346: the key state of the last LOCAL_MODE publish
 	fbComm					: I_Comm;
 END_VAR
 ]]></Declaration>
@@ -108,9 +111,20 @@ blinkPowerLamp(Q => outLampPower);
 
 // telemetry
 commTimer(IN:=TRUE);
-IF commTimer.Q THEN
+bCommDue := commTimer.Q;
+IF bCommDue THEN
 	commTimer(IN:=FALSE);
 	fbComm.PublishLREAL('electronics', 'base', 'MainCabinetTemperature', cabinetTemp);
+END_IF
+// #346: the Local/Remote key as TELESCOPE.STATUS.LOCAL_MODE (1 = Local, 0 = Remote), the field the IAG50cm publishes. With
+// the key on Local the comm layer refuses the motion and reset verbs (BROTLib F_MqttVerbIsMotion), and a client can see why
+// here instead of waiting for its timeout. Published from this block because MAIN calls it in every scan and mode, while
+// FB_MonetTelescopeControl runs only in automatic mode (on Local only SuspendAutomatic). In the first scan, at once when the
+// key changes, and every 5 s with the temperature.
+IF bCommDue OR NOT bLocalModeSent OR inKeyLocal <> bLocalModeLast THEN
+	fbComm.PublishINT('telescope', 'dome', 'TELESCOPE.STATUS.LOCAL_MODE', SEL(inKeyLocal, 0, 1));
+	bLocalModeSent := TRUE;
+	bLocalModeLast := inKeyLocal;
 END_IF
 
 // events
