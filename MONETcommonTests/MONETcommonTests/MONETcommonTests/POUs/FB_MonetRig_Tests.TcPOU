@@ -41,6 +41,8 @@ Slew_Method_And_Input_Edge_In_One_Scan_Count_Once();
 Repeated_Track_Retargets_And_Second_Stop_Works();
 Derotator_Offset_Set_At_The_Start_Of_A_Track_Is_Ramped();
 Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused();
+Track_End_By_Park_Does_Not_Count_The_Park_Move();
+Park_During_A_Track_Waits_For_The_Axes_To_Stop();
 AltAz_Offsets_Set_During_A_Track_Are_Ramped();
 Track_Start_Setpoint_Begins_At_The_Set_Position();
 Retarget_By_Direct_RaDec_Write_Is_Blended();
@@ -878,6 +880,167 @@ CASE nStep OF
 		AssertTrue(Condition := rig.fbTel.bTrackActive AND NOT rig.fbTel.bError, Message := 'the track goes on, no error');
 		F_Note(bFailed := NOT (rig.fbTel.bTrackActive AND NOT rig.fbTel.bError), sText := CONCAT(sTest, 'the track ended or an error'));
 		rig.fbTel.Stop();
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Track_End_By_Park_Does_Not_Count_The_Park_Move" Id="{d2e2790d-fe29-46bd-9710-8f10892b842f}">
+      <Declaration><![CDATA[// #342: the azimuth track error peak counts only the track. A park during a track used to sample the gap between the park target
+// and the track position for 500 ms (bTracking was held) and logged it as the peak (504989 arcsec on MONET/N 2026-12-21).
+// The azimuth mock gets the track feed (SetAzimuthTrackFeed) and lags its set position by 0.0005 deg (1.8 arcsec).
+METHOD PRIVATE Track_End_By_Park_Does_Not_Count_The_Park_Move
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+	fPeakTrack	: LREAL;	// the largest fAzTrackErrPeak while tracking (arcsec)
+	fPeakPark	: LREAL;	// the largest fAzTrackErrPeak from the park on
+	fAzStart	: LREAL;	// the azimuth when the park starts
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Track_End_By_Park_Does_Not_Count_The_Park_Move');
+sTest := 'Track_End_By_Park_Does_Not_Count_The_Park_Move: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// wait for the clock, then power on
+	IF rig.ClockValid THEN
+		rig.fbTel.Init();
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+		TEST_FINISHED();
+	END_IF
+10:	// online: the azimuth gets the track feed, then track
+	IF rig.Online THEN
+		rig.SetAzimuthTrackFeed(TRUE);
+		rig.SetFollowingError(fElevation := 0.0, fAzimuth := 0.0005, fDerotator := 0.0);
+		rig.fbTel.Track(fRightAscension := 0.0, fDeclination := -85.0);
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		AssertTrue(Condition := FALSE, Message := 'the mock telescope did not reach READY_STATE 1.0');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the mock telescope did not reach READY_STATE 1.0'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+20:	// tracking (bTracking needs 5.5 s): the peak is the following error, then park
+	fPeakTrack := MAX(fPeakTrack, rig.fbTel.fAzTrackErrPeak);
+	IF rig.fbTel.bTracking THEN
+		AssertTrue(Condition := fPeakTrack > 0.5 AND fPeakTrack < 60.0, Message := 'while tracking the peak is the following error (1.8 arcsec)');
+		F_Note(bFailed := NOT (fPeakTrack > 0.5 AND fPeakTrack < 60.0), sText := CONCAT(sTest, CONCAT('peak while tracking: ', LREAL_TO_STRING(fPeakTrack))));
+		fAzStart := rig.fbAzim.fActualPosition;
+		rig.WatchLog('Azimuth track error peak');
+		rig.fbTel.Park();
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+		AssertTrue(Condition := FALSE, Message := 'bTracking did not come');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'bTracking did not come'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:	// parking: the park move is not counted, the track's peak is still logged at its end
+	fPeakPark := MAX(fPeakPark, rig.fbTel.fAzTrackErrPeak);
+	IF rig.fbTel.IsParked THEN
+		IF ABS(175.0 - fAzStart) > 0.05 THEN	// 175 = azimuthPark of the rig
+			AssertTrue(Condition := fPeakPark < 60.0, Message := 'the park move is not counted as track error');
+			F_Note(bFailed := fPeakPark >= 60.0, sText := CONCAT(sTest, CONCAT('peak at the park: ', LREAL_TO_STRING(fPeakPark))));
+		ELSE
+			F_Note(bFailed := FALSE, sText := CONCAT(sTest, 'inconclusive: the track azimuth is the park azimuth'));
+		END_IF
+		AssertTrue(Condition := rig.LogHits >= 1, Message := 'the peak of the track is logged when the track ends');
+		F_Note(bFailed := rig.LogHits < 1, sText := CONCAT(sTest, 'no peak logged at the end of the track'));
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		AssertTrue(Condition := FALSE, Message := 'the park did not finish');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the park did not finish'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_During_A_Track_Waits_For_The_Axes_To_Stop" Id="{149711f9-28e1-4028-8d44-3095ac69e15e}">
+      <Declaration><![CDATA[// #343: a park during a track waits in wait_moves until the axes have stopped. bTracking used to be held for 500 ms after the
+// track feed ended, bSlewing was FALSE meanwhile, and the park reached disable_axes in the first scan of its move.
+METHOD PRIVATE Park_During_A_Track_Waits_For_The_Axes_To_Stop
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+	bEarly		: BOOL;		// disable_axes while an axis still moved
+	bTrackingAfterUntrack	: BOOL;	// bTracking while no axis got the track feed
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_During_A_Track_Waits_For_The_Axes_To_Stop');
+sTest := 'Park_During_A_Track_Waits_For_The_Axes_To_Stop: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// wait for the clock, then power on
+	IF rig.ClockValid THEN
+		rig.fbTel.Init();
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+		TEST_FINISHED();
+	END_IF
+10:	// online: the azimuth gets the track feed, then track
+	IF rig.Online THEN
+		rig.SetAzimuthTrackFeed(TRUE);
+		rig.fbTel.Track(fRightAscension := 0.0, fDeclination := -85.0);
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		AssertTrue(Condition := FALSE, Message := 'the mock telescope did not reach READY_STATE 1.0');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the mock telescope did not reach READY_STATE 1.0'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+20:	// tracking (bTracking needs 5.5 s), then park
+	IF rig.fbTel.bTracking THEN
+		rig.fbTel.Park();
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+		AssertTrue(Condition := FALSE, Message := 'bTracking did not come');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'bTracking did not come'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:	// parking: no disable_axes while an axis moves, no bTracking once the feed is gone
+	IF rig.fbTel.ParkStage = E_ParkStage.disable_axes AND (rig.fbAzim.fbAxis.Busy OR rig.fbElev.fbAxis.Busy OR rig.fbDero.fbAxis.Busy) THEN
+		bEarly := TRUE;
+	END_IF
+	IF rig.fbTel.bTracking AND NOT rig.fbAzim.Tracking AND NOT rig.fbElev.Tracking AND NOT rig.fbDero.Tracking THEN
+		bTrackingAfterUntrack := TRUE;
+	END_IF
+	IF rig.fbTel.IsParked THEN
+		AssertFalse(Condition := bEarly, Message := 'the park reached disable_axes while an axis still moved');
+		F_Note(bFailed := bEarly, sText := CONCAT(sTest, 'disable_axes while an axis still moved'));
+		AssertFalse(Condition := bTrackingAfterUntrack, Message := 'bTracking stayed after the track feed ended');
+		F_Note(bFailed := bTrackingAfterUntrack, sText := CONCAT(sTest, 'bTracking held after the untrack'));
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		AssertTrue(Condition := FALSE, Message := 'the park did not finish');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the park did not finish'));
 		nStep := 99;
 		TEST_FINISHED();
 	END_IF

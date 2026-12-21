@@ -1275,6 +1275,7 @@ VAR
 	nTrackIdx	: INT;
 	fAzErr		: LREAL;
 	bAzErrLog	: BOOL;
+	bAzTrackSample	: BOOL;	// #342: the azimuth gets the track feed
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -1282,27 +1283,35 @@ END_VAR
 			aAxis[1].bInMotion OR aAxis[1].bInRamp OR
 			aAxis[3].bInMotion OR aAxis[3].bInRamp);
 
-// Peak of the azimuth following error while tracking, logged every 60 s and when the tracking ends
-IF bTrackActive OR bTracking THEN
+// Peak of the azimuth following error while tracking, logged every 60 s and when the tracking ends.
+// #342: sampled only while the azimuth gets the track feed. fbAxis.Tracking came with fbAxis.Position in the same axis call, so
+// Position is a track setpoint, never the target of the move that ends the track (park, goto: 140 deg were logged on MONET/N)
+// or of the catch-up move at the track start. Not aAxis[1].bTracking: it is FALSE above the envelope and would clip the peak.
+bAzTrackSample := bTrackActive AND fbAzimuth.fbAxis.Tracking;
+IF bAzTrackSample THEN
 	fAzErr := ABS(fbAzimuth.fbAxis.Position - fbAzimuth.fbAxis.ActualPosition) * 3600.0;
 	IF fAzErr > fAzTrackErrPeak THEN fAzTrackErrPeak := fAzErr; END_IF
 END_IF
-tonAzTrackErrLog(IN := (bTrackActive OR bTracking) AND NOT tonAzTrackErrLog.Q, PT := T#60S);
-bAzErrLog := tonAzTrackErrLog.Q OR (bAzTrackErrWas AND NOT (bTrackActive OR bTracking));
-bAzTrackErrWas := bTrackActive OR bTracking;
+tonAzTrackErrLog(IN := bAzTrackSample AND NOT tonAzTrackErrLog.Q, PT := T#60S);
+bAzErrLog := tonAzTrackErrLog.Q OR (bAzTrackErrWas AND NOT bAzTrackSample);
+bAzTrackErrWas := bAzTrackSample;
 IF bAzErrLog AND fAzTrackErrPeak > 0.0 THEN
 	fbComm.PublishLog(level := 'INFO', message := CONCAT(CONCAT(CONCAT(CONCAT(CONCAT('Azimuth track error peak ', LREAL_TO_FMTSTR(fAzTrackErrPeak, 1, FALSE)),
 		' arcsec, envelope '), LREAL_TO_FMTSTR(fAzTrackEnvelopeUsed, 1, FALSE)), ' arcsec, el '), LREAL_TO_FMTSTR(fbElevation.fbAxis.ActualPosition, 1, FALSE)));
 	fAzTrackErrPeak := 0.0;
 END_IF
 
-// A dropout of an axis shorter than 500 MS does not count (tofAxisTracking holds the flag), the signal must then be stable for 5500MS
+// A dropout of an axis shorter than 500 MS does not count (tofAxisTracking holds the flag), the signal must then be stable for 5500MS.
+// #343: the hold bridges a dropout of the envelope flag during a track, not the end of the track: once a stop, park, goto, slew
+// or idle has taken the track feed from the axes (Tracking FALSE), bTracking falls in the same scan. Held, it masked bSlewing
+// for 500 ms, and the park went from wait_moves to disable_axes in the first scan of its move (MONET/N 2026-12-21).
 FOR nTrackIdx := 1 TO 3 DO
 	tofAxisTracking[nTrackIdx](IN := aAxis[nTrackIdx].bTracking, PT := T#500MS);
 END_FOR
 tonTrackingDelay(in := tofAxisTracking[1].Q AND
 			tofAxisTracking[2].Q AND
-			tofAxisTracking[3].Q,PT :=T#5500MS, Q => bTracking);
+			tofAxisTracking[3].Q AND
+			fbAzimuth.Tracking AND fbElevation.Tracking AND fbDerotator.Tracking, PT :=T#5500MS, Q => bTracking);
 			
 _StopTxMonitor();
 			
