@@ -27,6 +27,7 @@ VAR_INPUT
 	// 2026-11-11 (track-start blend): TRUE = a move ends at fTarget as it was at the start of the move (MC_MoveAbsolute takes the
 	// position on the rising Execute), FALSE (default, the model until 0.19.2) = at fTarget of the scan the move ends in
 	bLatchTarget	: BOOL;
+	nStatusLagScans	: UINT;		// #343: scans the reported motion (bStatusInMotion, bStatusStandStill) lags the start of a move, as the NC status does; 0 = none
 	bFollowTrack	: BOOL;		// #342/#343: TRUE = while the axis tracks the position is the target (the setpoint generator follows the feed); FALSE = it stays
 END_VAR
 VAR_OUTPUT
@@ -35,6 +36,8 @@ VAR_OUTPUT
 	bHoming			: BOOL;
 	bInMotion		: BOOL;
 	bStandStill		: BOOL := TRUE;
+	bStatusInMotion		: BOOL;			// #343: bInMotion as the NC status reports it, nStatusLagScans scans after the start of the move (Busy is at once)
+	bStatusStandStill	: BOOL := TRUE;	// #343: bStandStill from bStatusInMotion
 	bMoveDone		: BOOL;		// one scan
 	bStopping		: BOOL;
 	bStopDone		: BOOL;		// one scan
@@ -152,6 +155,9 @@ IF bFollowTrack AND bTrackActive THEN
 	fPosition := fTarget;
 END_IF
 
+// #343: nMoveCount is 1 in the scan a move starts, so with nStatusLagScans = 0 the status is bInMotion
+bStatusInMotion := bInMotion AND nMoveCount > nStatusLagScans;
+bStatusStandStill := NOT bStatusInMotion AND NOT bHoming AND NOT bStopping AND NOT bPowerLost;
 bStandStill := NOT bInMotion AND NOT bHoming AND NOT bStopping AND NOT bPowerLost;	// a tracking axis is not at standstill for the status (the mocks use bTrackActive), but it stays ready
 ]]></ST>
     </Implementation>
