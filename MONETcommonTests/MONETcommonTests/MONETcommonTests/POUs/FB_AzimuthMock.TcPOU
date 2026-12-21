@@ -11,6 +11,8 @@ VAR_INPUT
 	nMockHomeScans	: UINT := 3;	// scans a homing takes
 	nMockDisableScans	: UINT := 1;	// scans MC_ExtSetPointGenDisable takes (BROTLib#101)
 	bMockBrakeGate	: BOOL;			// #277: TRUE = the NC enable needs bBrakeOpen, as the real block (the rig); FALSE = the standalone mock tests
+	bMockTrackFeed	: BOOL;			// #342/#343: TRUE = fbAxis.Position and fbAxis.Tracking are written as the real body does, and the model follows
+									// the target while it tracks (aAxis[1].bTracking and bTracking of the telescope can come); FALSE = the model until 0.41.0
 END_VAR
 VAR_OUTPUT
 	nStopEdges		: UINT;			// stop requests the telescope made (rising edges of StopAxis)
@@ -48,7 +50,17 @@ IF bMockBrakeGate THEN
 END_IF
 fbCore(bEnable := bMockEnable, bPowerLost := bMockPowerLost, bHome := bHomeAxis, bMove := bMoveAxis, bStop := bStopAxis, fTarget := fPosition, fHomePosition := fCalibPosition,
 	bTracking := bTracking, bLatchTarget := bMockLatchTarget, nMoveScans := nMockMoveScans, nStopScans := nMockStopScans, nHomeScans := nMockHomeScans,
-	nDisableScans := nMockDisableScans);
+	nDisableScans := nMockDisableScans, bFollowTrack := bMockTrackFeed);
+// #342/#343: the inputs of fbAxis as the real body passes them (fTarget, Tracking); FB_Axis inputs can be written from here
+IF bMockTrackFeed THEN
+	IF bHomeAxis THEN
+		fTarget := fCalibPosition;
+	ELSE
+		fTarget := LIMIT(fMinPosition, fPosition, fMaxPosition);
+	END_IF
+	fbAxis.Position := fTarget;
+	fbAxis.Tracking := bTracking;
+END_IF
 
 pBool := ADR(fbAxis.Ready);			pBool^ := fbCore.bReady;
 pBool := ADR(fbAxis.Calibrated);	pBool^ := fbCore.bCalibrated;

@@ -27,6 +27,7 @@ VAR_INPUT
 	// 2026-11-11 (track-start blend): TRUE = a move ends at fTarget as it was at the start of the move (MC_MoveAbsolute takes the
 	// position on the rising Execute), FALSE (default, the model until 0.19.2) = at fTarget of the scan the move ends in
 	bLatchTarget	: BOOL;
+	bFollowTrack	: BOOL;		// #342/#343: TRUE = while the axis tracks the position is the target (the setpoint generator follows the feed); FALSE = it stays
 END_VAR
 VAR_OUTPUT
 	bReady			: BOOL;
@@ -147,6 +148,9 @@ IF bExtError THEN
 	nExtErrors := nExtErrors + 1;
 END_IF
 bTrackActive := bExtActive AND bTracking;
+IF bFollowTrack AND bTrackActive THEN
+	fPosition := fTarget;
+END_IF
 
 bStandStill := NOT bInMotion AND NOT bHoming AND NOT bStopping AND NOT bPowerLost;	// a tracking axis is not at standstill for the status (the mocks use bTrackActive), but it stays ready
 ]]></ST>
