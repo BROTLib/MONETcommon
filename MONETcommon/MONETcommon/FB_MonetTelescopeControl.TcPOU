@@ -177,6 +177,15 @@ VAR
 	// #212: a slew target outside the elevation window (stMotionUsed.fGotoMinElevation..fGotoMaxElevation, as goto) was refused (one-scan flag, set by _SlewTelescope).
 	bSlewOutsideWindow	: BOOL;
 	SlewOutsideWindowEvent: FB_EventLog;
+	// #339: a derotator offset that would take the tracking derotator out of its limits was refused (set by _AcceptDerotatorOffset,
+	// logged and cleared by _LogEvents). An identical refusal within 2 s is logged once (the pendant repeats), all are counted.
+	bDerotatorOffsetRefused		: BOOL;
+	sDerotatorOffsetRefused		: STRING(200);
+	fDerotatorOffsetRefused		: LREAL;
+	fDerotatorOffsetRefusedLogged	: LREAL;
+	nDerotatorOffsetRefusedCount	: UDINT;	// diagnostics (ADS / scope)
+	DerotatorOffsetRefusedEvent	: FB_EventLog;
+	tonDerotatorOffsetRefused	: TON;
 	// #287: the power-on has completed (stage complete, fbStartup.MarkCompleted); one-scan flag, logged by TCSreadyEvent in
 	// _LogEvents. Until 0.26.x the line came from bPowerActive AND bReady, i.e. at the start of the move to home, also for a
 	// power-on that was then stopped.
@@ -2300,6 +2309,8 @@ stTelemetry.fAzimuthCurrent				:= fAzimuthCurrent;
 stTelemetry.fAzimuthOffset				:= fAzimuthOffset;
 stTelemetry.fDerotatorOffset			:= fDerotatorOffset;	// #177
 stTelemetry.fDerotatorCurrent			:= fDerotatorCurrent;
+stTelemetry.fDerotatorOffsetApplied		:= fDerotatorOffsetApplied;	// #338
+stTelemetry.fDerotatorPosition			:= fbDerotator.Position + (fDerotatorOffset - fDerotatorOffsetApplied);	// #338: the setpoint plus the rest of the ramp
 
 stTelemetry.fElevationCurrentSky		:= fElevationCurrentSky;
 stTelemetry.fAzimuthCurrentSky			:= fAzimuthCurrentSky;
@@ -2532,6 +2543,18 @@ SlewOutOfLimitsEvent(	Trigger := bSlewOutOfLimits,
 				OffMEssage := '',
 				Comm := fbComm);
 bSlewOutOfLimits := FALSE;
+// #339: re-armed with FALSE first, so refusals in consecutive scans each give a rising edge
+tonDerotatorOffsetRefused(IN := TRUE, PT := T#2S);
+DerotatorOffsetRefusedEvent(Trigger := FALSE, Comm := fbComm);
+IF bDerotatorOffsetRefused THEN
+	IF tonDerotatorOffsetRefused.Q OR fDerotatorOffsetRefused <> fDerotatorOffsetRefusedLogged THEN
+		DerotatorOffsetRefusedEvent(Trigger := TRUE, Level := ADSLOG_MSGTYPE_WARN, FormatString := '%s',
+			OnMessage := sDerotatorOffsetRefused, Comm := fbComm);
+		fDerotatorOffsetRefusedLogged := fDerotatorOffsetRefused;
+		tonDerotatorOffsetRefused(IN := FALSE);
+	END_IF
+	bDerotatorOffsetRefused := FALSE;
+END_IF
 SlewOutsideWindowEvent(	Trigger := bSlewOutsideWindow,
 				Level := ADSLOG_MSGTYPE_WARN,
 				FormatString := '%s',
@@ -3779,7 +3802,83 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[fDerotatorOffset := Offset;]]></ST>
+        <ST><![CDATA[// #339: FALSE, and the offset unchanged, if the tracking derotator could not reach it (see _AcceptDerotatorOffset)
+SetDerotatorOffset := _AcceptDerotatorOffset(Offset);
+IF SetDerotatorOffset THEN
+	fDerotatorOffset := Offset;
+END_IF]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="DerotatorOffset" Id="{2f000ce2-ace7-46f3-8180-01ae5b06f281}">
+      <Declaration><![CDATA[// #339: the setter of FB_AltAzTelescopeControl (MQTT derotator/derotatoroffset, the pendant) with the check of
+// _AcceptDerotatorOffset: a refused offset leaves the old one in place and is logged.
+PROPERTY DerotatorOffset : LREAL
+]]></Declaration>
+      <Get Name="Get" Id="{f0665782-0ac8-41c3-88bc-4c5947344a25}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[DerotatorOffset := THIS^.fDerotatorOffset;]]></ST>
+        </Implementation>
+      </Get>
+      <Set Name="Set" Id="{0ef1fc43-107d-42ba-a3af-fde89060bfbf}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[IF _AcceptDerotatorOffset(DerotatorOffset) THEN
+	THIS^.fDerotatorOffset := DerotatorOffset;
+END_IF]]></ST>
+        </Implementation>
+      </Set>
+    </Property>
+    <Method Name="_AcceptDerotatorOffset" Id="{abd9aad4-c76a-4c67-9e96-ae95ac375adb}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// #339: TRUE if the derotator offset fNew may be set. During a track the derotator keeps its turn (F_AxisTurn with bHold) and
+// the offset is ramped (#236/#246); if the end of that ramp lies outside fMinPosition..fMaxPosition, or within
+// fDerotatorTrackMargin of the limit the derotator moves towards, the track would end there (bDerotatorTurnOK FALSE) long
+// after the command was accepted. Such an offset is refused now: FALSE, logged by _LogEvents, the old offset stays.
+// The end of the ramp is the setpoint of the last scan (fDerotatorCalc, on the held turn) moved by the rest of the offset
+// change and by the sky drift during the ramp; both are linear in time, so no point in between lies further out.
+// Outside a track the offset is accepted: a goto or slew checks its target itself (bDerotatorNoTurn, bSlewOutOfLimits).
+METHOD PRIVATE _AcceptDerotatorOffset : BOOL
+VAR_INPUT
+	fNew		: LREAL;
+END_VAR
+VAR
+	fDelta		: LREAL;	// the offset change still to be applied
+	fDrift		: LREAL;	// deg the sky moves the derotator during the ramp
+	fEnd		: LREAL;	// the derotator setpoint at the end of the ramp
+	fUnused		: LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_AcceptDerotatorOffset := TRUE;
+IF NOT __ISVALIDREF(fbDerotator) OR_ELSE NOT (fbDerotator.Tracking OR bTrackActive) THEN
+	RETURN;
+END_IF
+fDelta := fNew - fDerotatorOffsetApplied;
+fDrift := 0.0;
+IF fDerotatorOffsetRate > 0.0 THEN
+	fDrift := fDerotatorVelocity * ABS(fDelta) / fDerotatorOffsetRate;
+END_IF
+fEnd := fDerotatorCalc + fDelta + fDrift;
+// fCurrent := fEnd: the turn of fEnd itself, the one the derotator reaches by ramping without a jump
+_AcceptDerotatorOffset := F_AxisTurn(
+	fTarget := fEnd, fVelocity := fDerotatorVelocity, fCurrent := fEnd, bHold := TRUE,
+	fMin := fbDerotator.fMinPosition, fMax := fbDerotator.fMaxPosition,
+	fMargin := stMotionUsed.fDerotatorTrackMargin, fTrackTimeCap := stMotionUsed.fDerotatorTrackTimeCap, fPosition => fUnused);
+IF NOT _AcceptDerotatorOffset THEN
+	bDerotatorOffsetRefused := TRUE;
+	fDerotatorOffsetRefused := fNew;
+	nDerotatorOffsetRefusedCount := nDerotatorOffsetRefusedCount + 1;
+	sDerotatorOffsetRefused := CONCAT(CONCAT(CONCAT(CONCAT(CONCAT(CONCAT(CONCAT(CONCAT(
+		'Derotator offset ', LREAL_TO_FMTSTR(fNew, 3, TRUE)),
+		' refused: the tracking derotator would end at '), LREAL_TO_FMTSTR(fEnd, 1, TRUE)),
+		', limits '), LREAL_TO_FMTSTR(fbDerotator.fMinPosition, 1, TRUE)),
+		'..'), LREAL_TO_FMTSTR(fbDerotator.fMaxPosition, 1, TRUE)),
+		' (margin included); the offset is unchanged');
+END_IF]]></ST>
       </Implementation>
     </Method>
     <Method Name="Slew" Id="{ee4e9e45-2bba-488b-8094-f2bf4a28ec2b}">

@@ -40,6 +40,7 @@ Slew_Input_Falling_Does_Not_Abort_The_Slew();
 Slew_Method_And_Input_Edge_In_One_Scan_Count_Once();
 Repeated_Track_Retargets_And_Second_Stop_Works();
 Derotator_Offset_Set_At_The_Start_Of_A_Track_Is_Ramped();
+Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused();
 AltAz_Offsets_Set_During_A_Track_Are_Ramped();
 Track_Start_Setpoint_Begins_At_The_Set_Position();
 Retarget_By_Direct_RaDec_Write_Is_Blended();
@@ -267,6 +268,8 @@ stSnap.fAzimuthCurrent := 175.0;
 stSnap.fAzimuthOffset := 0.5;
 stSnap.fDerotatorOffset := 0.25;
 stSnap.fDerotatorCurrent := 123.5;
+stSnap.fDerotatorOffsetApplied := 0.125;
+stSnap.fDerotatorPosition := 124.0;
 stSnap.fElevationCurrentSky := 59.875;
 stSnap.fAzimuthCurrentSky := 175.25;
 stSnap.fRightAscensionCurrent := 150.5;
@@ -323,9 +326,12 @@ _Expect(rec := rec, sMismatch := sMismatch, nIndex := 43, sMethod := 'PublishLRE
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 44, sMethod := 'PublishLREAL', sTopic := 'POSITION.EQUATORIAL.DEC_ICRS', fValue := -20.75, nValue := 0, sValue := '');
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 45, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.OFFSET', fValue := 0.25, nValue := 0, sValue := '');
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 46, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.CURRPOS', fValue := 123.5, nValue := 0, sValue := '');
+_Expect(rec := rec, sMismatch := sMismatch, nIndex := 47, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.OFFSET_APPLIED', fValue := 0.125, nValue := 0, sValue := '');
+_Expect(rec := rec, sMismatch := sMismatch, nIndex := 48, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.TARGETPOS', fValue := 124.0, nValue := 0, sValue := '');
+_Expect(rec := rec, sMismatch := sMismatch, nIndex := 49, sMethod := 'PublishLREAL', sTopic := 'POSITION.INSTRUMENTAL.DEROT.TARGETDISTANCE', fValue := 0.5, nValue := 0, sValue := '');
 
-AssertEquals_INT(Expected := 46, Actual := rec.nCount, Message := 'one record is 44 publishes + the derotator offset (#177) and angle');
-F_Note(bFailed := rec.nCount <> 46, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
+AssertEquals_INT(Expected := 49, Actual := rec.nCount, Message := 'one record is 44 publishes + the derotator offset (#177), angle and target (#338)');
+F_Note(bFailed := rec.nCount <> 49, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
 AssertEquals_INT(Expected := 0, Actual := rec.nOtherAddress, Message := 'every publish goes to telescope/dome');
 F_Note(bFailed := rec.nOtherAddress <> 0, sText := CONCAT(sTest, 'a publish not to telescope/dome'));
 AssertEquals_STRING(Expected := '', Actual := sMismatch, Message := 'method, topic and value of every publish as in 0.12.0 (first mismatch)');
@@ -387,8 +393,8 @@ _Expect(rec := rec, sMismatch := sMismatch, nIndex := 31, sMethod := 'PublishLRE
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 32, sMethod := 'PublishINT', sTopic := 'POSITION.INSTRUMENTAL.AZ.ERROR_STATE', nValue := 16#4FFF, fValue := 0.0, sValue := '');
 _Expect(rec := rec, sMismatch := sMismatch, nIndex := 33, sMethod := 'PublishINT', sTopic := 'POSITION.INSTRUMENTAL.AZ.MOTION_STATE', nValue := 8, fValue := 0.0, sValue := '');
 
-AssertEquals_INT(Expected := 46, Actual := rec.nCount, Message := 'every branch publishes, the count stays 46');
-F_Note(bFailed := rec.nCount <> 46, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
+AssertEquals_INT(Expected := 49, Actual := rec.nCount, Message := 'every branch publishes, the count stays 49');
+F_Note(bFailed := rec.nCount <> 49, sText := CONCAT(sTest, CONCAT('publishes: ', INT_TO_STRING(rec.nCount))));
 AssertEquals_STRING(Expected := '', Actual := sMismatch, Message := 'the other branch of every condition (first mismatch)');
 F_Note(bFailed := sMismatch <> '', sText := CONCAT(sTest, CONCAT('first mismatch: ', sMismatch)));
 bDone := TRUE;
@@ -775,6 +781,103 @@ CASE nStep OF
 	ELSIF nCycles > 400 THEN
 		AssertTrue(Condition := FALSE, Message := 'the stop did not settle');
 		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the stop did not settle'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused" Id="{a5f70c4a-88b6-43d2-a81a-5e0fcea08aef}">
+      <Declaration><![CDATA[// #339, on the mock rig (derotator limits 0..450 deg, the FB_AxisControl defaults): outside a track any offset is accepted. During a
+// track an offset whose ramp would take the derotator out of its limits is refused (FALSE, the old offset stays, a warning on the log
+// topic), through SetDerotatorOffset and through the DerotatorOffset property (MQTT, pendant); the track goes on. An offset towards the
+// middle of the range is accepted.
+METHOD PRIVATE Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+	fPos		: LREAL;
+	fFar		: LREAL;	// an offset 300 deg towards the nearer limit: out of reach
+	fNear		: LREAL;	// 0.5 deg towards the middle: reachable
+	nRefused0	: UDINT;
+	bResult		: BOOL;
+	iTel		: BROTLib.I_AltAzTelescope;	// the property path, as MQTT and the pendant write it (rig.fbTel.DerotatorOffset := is no input)
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused');
+sTest := 'Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// wait for the clock, then power on
+	IF rig.ClockValid THEN
+		rig.fbTel.Init();
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+		TEST_FINISHED();
+	END_IF
+10:	// online, no track: any offset is accepted (a goto or slew checks its own target)
+	IF rig.Online THEN
+		bResult := rig.fbTel.SetDerotatorOffset(300.0);
+		AssertTrue(Condition := bResult AND rig.fbTel.DerotatorOffset = 300.0, Message := 'outside a track the offset is accepted');
+		F_Note(bFailed := NOT (bResult AND rig.fbTel.DerotatorOffset = 300.0), sText := CONCAT(sTest, 'outside a track the offset was refused'));
+		rig.fbTel.SetDerotatorOffset(0.0);
+		rig.fbTel.Track(fRightAscension := 0.0, fDeclination := -85.0);
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		AssertTrue(Condition := FALSE, Message := 'the mock telescope did not reach READY_STATE 1.0');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the mock telescope did not reach READY_STATE 1.0'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+20:	// tracking: an offset out of reach is refused on both paths
+	IF rig.fbTel.bTrackActive AND rig.fbDero.Tracking AND nCycles > 50 THEN
+		fPos := rig.fbTel.fDerotatorCalc;
+		IF fPos > 225.0 THEN
+			fFar := 300.0;
+			fNear := -0.5;
+		ELSE
+			fFar := -300.0;
+			fNear := 0.5;
+		END_IF
+		nRefused0 := rig.fbTel.nDerotatorOffsetRefusedCount;
+		rig.WatchLog('Derotator offset');
+		bResult := rig.fbTel.SetDerotatorOffset(fFar);
+		AssertFalse(Condition := bResult, Message := 'SetDerotatorOffset refuses an offset out of reach');
+		F_Note(bFailed := bResult, sText := CONCAT(sTest, 'SetDerotatorOffset accepted an offset out of reach'));
+		iTel := rig.fbTel;
+		iTel.DerotatorOffset := fFar;
+		AssertEquals_LREAL(Expected := 0.0, Actual := rig.fbTel.DerotatorOffset, Delta := 1.0E-9, Message := 'the old offset stays (method and property)');
+		F_Note(bFailed := rig.fbTel.DerotatorOffset <> 0.0, sText := CONCAT(sTest, 'the refused offset was taken'));
+		AssertEquals_UDINT(Expected := nRefused0 + 2, Actual := rig.fbTel.nDerotatorOffsetRefusedCount, Message := 'both refusals counted');
+		F_Note(bFailed := rig.fbTel.nDerotatorOffsetRefusedCount <> nRefused0 + 2, sText := CONCAT(sTest, 'refusals not counted'));
+		bResult := rig.fbTel.SetDerotatorOffset(fNear);
+		AssertTrue(Condition := bResult AND rig.fbTel.DerotatorOffset = fNear, Message := 'an offset towards the middle is accepted');
+		F_Note(bFailed := NOT (bResult AND rig.fbTel.DerotatorOffset = fNear), sText := CONCAT(sTest, 'a reachable offset was refused'));
+		nStep := 30;
+		nCycles := 0;
+	ELSIF nCycles > 800 THEN
+		AssertTrue(Condition := FALSE, Message := 'the track did not become active');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the track did not become active'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+30:	// the refusal is on the log topic once (the identical second one within 2 s is not), and the track goes on
+	IF nCycles >= 100 THEN
+		AssertEquals_INT(Expected := 1, Actual := rig.LogHits, Message := 'one warning for the two identical refusals');
+		F_Note(bFailed := rig.LogHits <> 1, sText := CONCAT(sTest, CONCAT('warnings: ', INT_TO_STRING(rig.LogHits))));
+		AssertTrue(Condition := rig.fbTel.bTrackActive AND NOT rig.fbTel.bError, Message := 'the track goes on, no error');
+		F_Note(bFailed := NOT (rig.fbTel.bTrackActive AND NOT rig.fbTel.bError), sText := CONCAT(sTest, 'the track ended or an error'));
+		rig.fbTel.Stop();
 		nStep := 99;
 		TEST_FINISHED();
 	END_IF
