@@ -569,6 +569,19 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="SetAzimuthTrackFeed" Id="{e814b148-d2c6-4416-a2a1-73f4fee9564d}">
+      <Declaration><![CDATA[// #342/#343: the azimuth mock writes fbAxis.Position/Tracking like the real body and follows the track, so the azimuth tracking flag
+// and bTracking of the telescope can come (FALSE, the default, keeps the model of the older tests)
+METHOD SetAzimuthTrackFeed
+VAR_INPUT
+	bValue	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[fbAzim.bMockTrackFeed := bValue;
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="SetFeedFromPosition" Id="{05e47d2a-3fd2-4173-8991-5a2fb09bc14d}">
       <Declaration><![CDATA[// BROTLib#167: bFeedFromPosition of the telescope
 METHOD SetFeedFromPosition
