@@ -569,6 +569,21 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
+    <Method Name="SetStatusLag" Id="{b3aba7bb-a83b-4840-8b84-224ae405ed9c}">
+      <Declaration><![CDATA[// #343: the three mock axes report a move in InMotion/StandStill only nScans scans after Busy, like the NC status of the real axes
+// (0, the default, keeps the model of the older tests: both at once)
+METHOD SetStatusLag
+VAR_INPUT
+	nScans	: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[fbElev.nMockStatusLagScans := nScans;
+fbAzim.nMockStatusLagScans := nScans;
+fbDero.nMockStatusLagScans := nScans;
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="SetAzimuthTrackFeed" Id="{e814b148-d2c6-4416-a2a1-73f4fee9564d}">
       <Declaration><![CDATA[// #342/#343: the azimuth mock writes fbAxis.Position/Tracking like the real body and follows the track, so the azimuth tracking flag
 // and bTracking of the telescope can come (FALSE, the default, keeps the model of the older tests)

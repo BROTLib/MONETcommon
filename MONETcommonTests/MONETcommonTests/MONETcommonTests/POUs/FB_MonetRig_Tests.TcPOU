@@ -43,6 +43,7 @@ Derotator_Offset_Set_At_The_Start_Of_A_Track_Is_Ramped();
 Derotator_Offset_Out_Of_Reach_During_A_Track_Is_Refused();
 Track_End_By_Park_Does_Not_Count_The_Park_Move();
 Park_During_A_Track_Waits_For_The_Axes_To_Stop();
+Park_Waits_For_The_Moves_When_The_Status_Lags();
 AltAz_Offsets_Set_During_A_Track_Are_Ramped();
 Track_Start_Setpoint_Begins_At_The_Set_Position();
 Retarget_By_Direct_RaDec_Write_Is_Blended();
@@ -959,6 +960,75 @@ CASE nStep OF
 		END_IF
 		AssertTrue(Condition := rig.LogHits >= 1, Message := 'the peak of the track is logged when the track ends');
 		F_Note(bFailed := rig.LogHits < 1, sText := CONCAT(sTest, 'no peak logged at the end of the track'));
+		nStep := 99;
+		TEST_FINISHED();
+	ELSIF nCycles > 3000 THEN
+		AssertTrue(Condition := FALSE, Message := 'the park did not finish');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the park did not finish'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Park_Waits_For_The_Moves_When_The_Status_Lags" Id="{6bda8fe7-8e79-48e9-b35c-8d79ab6958ed}">
+      <Declaration><![CDATA[// #343: the NC status shows a move a few cycles after Busy (SetStatusLag). The park went from wait_moves to disable_axes in the first
+// scans of its move, because it waited only for NOT bSlewing (MONET/N 2026-12-21, 0.42.0). It now waits until every axis has
+// finished its move: disable_axes never while an axis is Busy.
+METHOD PRIVATE Park_Waits_For_The_Moves_When_The_Status_Lags
+VAR_INST
+	rig			: FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+	sTest		: STRING(80);
+	bEarly		: BOOL;		// disable_axes while an axis still moved
+	bWaited		: BOOL;		// wait_moves was seen
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Park_Waits_For_The_Moves_When_The_Status_Lags');
+sTest := 'Park_Waits_For_The_Moves_When_The_Status_Lags: ';
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// wait for the clock, then power on (the lag only from the park on: the power-on is not under test here)
+	IF rig.ClockValid THEN
+		rig.fbTel.Init();
+		nStep := 10;
+		nCycles := 0;
+	ELSIF nCycles > 2000 THEN
+		TEST_FINISHED();
+	END_IF
+10:	// online at home: the status lags by 3 scans, then park (elevation home 40 -> park 60)
+	IF rig.Online THEN
+		rig.SetStatusLag(3);
+		rig.fbTel.Park();
+		nStep := 20;
+		nCycles := 0;
+	ELSIF nCycles > 1500 THEN
+		AssertTrue(Condition := FALSE, Message := 'the mock telescope did not reach READY_STATE 1.0');
+		F_Note(bFailed := TRUE, sText := CONCAT(sTest, 'the mock telescope did not reach READY_STATE 1.0'));
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+20:	// parking: no disable_axes while an axis moves
+	IF rig.fbTel.ParkStage = E_ParkStage.wait_moves THEN
+		bWaited := TRUE;
+	END_IF
+	IF rig.fbTel.ParkStage = E_ParkStage.disable_axes AND (rig.fbAzim.fbAxis.Busy OR rig.fbElev.fbAxis.Busy OR rig.fbDero.fbAxis.Busy) THEN
+		bEarly := TRUE;
+	END_IF
+	IF rig.fbTel.IsParked THEN
+		AssertTrue(Condition := bWaited, Message := 'the park went through wait_moves');
+		F_Note(bFailed := NOT bWaited, sText := CONCAT(sTest, 'no wait_moves'));
+		AssertFalse(Condition := bEarly, Message := 'the park reached disable_axes while an axis still moved');
+		F_Note(bFailed := bEarly, sText := CONCAT(sTest, 'disable_axes while an axis still moved'));
+		AssertEquals_LREAL(Expected := 60.0, Actual := rig.fbElev.fActualPosition, Delta := 1.0E-6, Message := 'the elevation is at the park position');
+		F_Note(bFailed := ABS(rig.fbElev.fActualPosition - 60.0) > 1.0E-6, sText := CONCAT(sTest, 'the elevation is not at the park position'));
 		nStep := 99;
 		TEST_FINISHED();
 	ELSIF nCycles > 3000 THEN
