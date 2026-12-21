@@ -81,7 +81,13 @@ Without `ipPointing` the telescope reports **software error 16#33** and does not
 
 **Derotator offset.** `DerotatorOffset` is stored in the persistent data and put back after a restart or an
 activation. A new target does not clear it (the elevation and azimuth offsets are cleared); it keeps its value until
-it is written again.
+it is written again. During a track a new offset is held until the derotator has locked on, then ramped at
+`fDerotatorOffsetRate`; telemetry `POSITION.INSTRUMENTAL.DEROT.OFFSET` is the requested offset, `.OFFSET_APPLIED` the
+part already in the setpoint, `.TARGETPOS` where the derotator ends up and `.TARGETDISTANCE` the distance to it, so a
+client waits for an offset change as for ALT/AZ (#338). During a track an offset is refused if the end of its ramp lies
+outside the derotator limits or within `fDerotatorTrackMargin` of the limit it moves towards: `SetDerotatorOffset` returns
+FALSE, the old offset stays and a warning goes to the log topic, instead of the track ending later (#339). Outside a track
+any offset is accepted; the goto or slew checks its own target.
 
 **Command inputs are edge-triggered and read-only (#24 step 5, breaking).** The inputs inherited from BROTLib's
 `FB_BaseTelescopeControl` (`bPower`, `bGoHome`, `bPark`, `bTrack`, `bGoto`, `bSlew`, `bStop`, `bReset`) are never written

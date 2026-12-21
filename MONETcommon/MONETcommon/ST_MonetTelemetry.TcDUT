@@ -59,6 +59,8 @@ STRUCT
 	fAzimuthOffset				: LREAL;	// fAzimuthOffset
 	fDerotatorOffset			: LREAL;	// fDerotatorOffset (#177)
 	fDerotatorCurrent			: LREAL;	// fDerotatorCurrent (fbDerotator.fActualPosition)
+	fDerotatorOffsetApplied		: LREAL;	// fDerotatorOffsetApplied, the offset in the setpoint (#338)
+	fDerotatorPosition			: LREAL;	// fbDerotator.Position plus the part of the offset still to come (#338)
 
 	// POSITION.HORIZONTAL / POSITION.EQUATORIAL
 	fElevationCurrentSky		: LREAL;	// fElevationCurrentSky
