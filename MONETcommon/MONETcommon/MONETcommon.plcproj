@@ -19,7 +19,7 @@
     <Company>IAG</Company>
     <Released>false</Released>
     <Title>MONETcommon</Title>
-    <ProjectVersion>0.43.1</ProjectVersion>
+    <ProjectVersion>0.44.0</ProjectVersion>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="E_CommandDecision.TcDUT">
@@ -77,6 +77,9 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="FB_MonetMqttWatchdog.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="FB_MonetAxisReset.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="FB_MonetLocalOperation.TcPOU">
@@ -180,7 +183,7 @@
       <Namespace>BROTLib</Namespace>
     </PlaceholderReference>
     <PlaceholderReference Include="HalfBROT">
-      <DefaultResolution>HalfBROT, 0.21.0 (BROT)</DefaultResolution>
+      <DefaultResolution>HalfBROT, 0.21.1 (BROT)</DefaultResolution>
       <Namespace>HalfBROT</Namespace>
     </PlaceholderReference>
     <PlaceholderReference Include="Tc2_Math">

@@ -314,6 +314,18 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
+    <Property Name="SequenceBusy" Id="{2e8b6d40-91c3-4a5f-b7e2-c04a9f1d6e38}">
+      <Declaration><![CDATA[// The reset sequence (ErrAck -> Restart -> STO reset -> check) is running.
+PROPERTY SequenceBusy : BOOL]]></Declaration>
+      <Get Name="Get" Id="{a61f4c97-0d25-48be-9c13-5b7e28fd0a94}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[SequenceBusy := nSeqStep <> 0;]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
     <Property Name="RestartPending" Id="{774a1aad-710a-4081-984e-007dce6d94f7}">
       <Declaration><![CDATA[// The group or the E-stop function block is in state RESET (map state 5, "RESET" of FB_InfoGroup/FB_InfoEStop): it waits for restart / error acknowledge.
 PROPERTY RestartPending : BOOL]]></Declaration>

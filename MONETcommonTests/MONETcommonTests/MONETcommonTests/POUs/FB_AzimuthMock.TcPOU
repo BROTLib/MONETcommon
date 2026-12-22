@@ -27,6 +27,7 @@ VAR
 	bInjected	: BOOL;
 	bMockPowerLost	: BOOL;		// #232: drive power cut while bEnable stays (NC state Disabled), set with SetPowerLost
 	nInjectedId	: UDINT;
+	nDriveError	: UDINT;		// a drive diagnostic without an NC error (InjectDriveError), cleared by a reset
 	fbMockHold	: HalfBROT.FB_BrakeCloseHold;	// #277: the real hold of HalfBROT, behind the mock brake gate
 	bMockEnable	: BOOL;			// the enable the mock core gets
 END_VAR
@@ -104,9 +105,13 @@ IF bReset THEN
 	nResetEdges := nResetEdges + 1;
 	bReset := FALSE;	// ResetDone at once
 	bInjected := FALSE;
+	nDriveError := 0;
 END_IF
 bError := bInjected;
 nErrorID := nInjectedId;
+IF nDriveError <> 0 THEN
+	nErrorID := nDriveError;
+END_IF
 ]]></ST>
     </Implementation>
     <Method Name="SetDigitalInputs" Id="{50c2fec9-4cfc-4444-8dec-43a084c75f72}">
@@ -131,6 +136,18 @@ END_VAR
       <Implementation>
         <ST><![CDATA[bInjected := TRUE;
 nInjectedId := nId;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="InjectDriveError" Id="{c49d2b73-6a18-4e05-8f32-d71b50ae9c24}">
+      <Declaration><![CDATA[// the drive shows an error although the NC has none: nErrorID is the code, bError stays FALSE (HalfBROT _CheckDiagnostic)
+METHOD InjectDriveError
+VAR_INPUT
+	nId	: UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[nDriveError := nId;
 ]]></ST>
       </Implementation>
     </Method>
