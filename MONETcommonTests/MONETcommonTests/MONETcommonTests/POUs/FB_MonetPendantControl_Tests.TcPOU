@@ -13,6 +13,10 @@
 // every case asserts the precondition (the jog is on) before the event.
 FUNCTION_BLOCK FB_MonetPendantControl_Tests EXTENDS TcUnit.FB_TestSuite
 VAR
+	fbResetComm	: FB_NullComm;	// Cabinet_Reset_*: one mock axis each
+	fbResetAz1	: FB_AzimuthMock(comm := fbResetComm);
+	fbResetAz2	: FB_AzimuthMock(comm := fbResetComm);
+	fbResetAz3	: FB_AzimuthMock(comm := fbResetComm);
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -41,6 +45,9 @@ Auto_Unwired_Telescope_Does_Not_Fault();
 Off_Mode_Writes_Nothing();
 Manual_To_Auto_Releases_Move_And_Keeps_Enable();
 Selector_Property_Follows_The_Selector();
+Cabinet_Reset_Waits_For_Safety();
+Cabinet_Reset_Catches_A_Drive_Error();
+Cabinet_Reset_Is_Dropped_After_Timeout();
 ]]></ST>
     </Implementation>
     <Method Name="Selector_Property_Follows_The_Selector" Id="{18ba3e30-0fd8-43b4-b8a6-5919889ce29b}">
@@ -871,6 +878,135 @@ AssertFalse(Condition := fbPendant.ObLampDown, Message := 'down lamp is off');
 AssertFalse(Condition := fbPendant.ObLampLeft, Message := 'left lamp is off');
 AssertFalse(Condition := fbPendant.ObLampRight, Message := 'right lamp is off');
 TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cabinet_Reset_Waits_For_Safety" Id="{4f0a8d26-7b31-4c9e-95a4-e1d63c28b7f5}">
+      <Declaration><![CDATA[// FB_MonetAxisReset: no reset while the safety is not ready, one reset and the axis disabled once it is.
+METHOD PRIVATE Cabinet_Reset_Waits_For_Safety
+VAR_INST
+	fbReset	: FB_MonetAxisReset;
+	tonStep	: TON;
+	nStep	: INT;
+	bDoneSeen	: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cabinet_Reset_Waits_For_Safety');
+CASE nStep OF
+0:
+	fbResetAz1.InjectError(18000);
+	fbResetAz1.Enable := TRUE;
+	fbResetAz1();
+	fbReset.fbAzimuth REF= fbResetAz1;
+	nStep := 10;
+10:	// pressed with the safety not ready, for longer than the settle time
+	fbReset(bResetRequest := TRUE, bSafetyReady := FALSE, bDisableAxes := TRUE, tSettle := T#50MS);
+	fbResetAz1();
+	tonStep(IN := TRUE, PT := T#200MS);
+	IF tonStep.Q THEN
+		tonStep(IN := FALSE);
+		AssertEquals_UINT(Expected := 0, Actual := fbResetAz1.nResetEdges, Message := 'no reset before the safety is ready');
+		AssertTrue(Condition := fbReset.bPending, Message := 'the press is remembered');
+		nStep := 20;
+	END_IF
+20:
+	fbReset(bResetRequest := FALSE, bSafetyReady := TRUE);
+	bDoneSeen := bDoneSeen OR fbReset.bDone;
+	fbResetAz1();
+	tonStep(IN := TRUE, PT := T#200MS);
+	IF tonStep.Q THEN
+		AssertEquals_UINT(Expected := 1, Actual := fbResetAz1.nResetEdges, Message := 'one reset');
+		AssertFalse(Condition := fbResetAz1.bEnable, Message := 'disabled with the reset');
+		AssertFalse(Condition := fbReset.bPending, Message := 'done');
+		AssertTrue(Condition := bDoneSeen, Message := 'bDone after the axis error is gone');
+		nStep := 90;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cabinet_Reset_Catches_A_Drive_Error" Id="{b83c5e19-2d74-4a06-bf81-6a9e40d27c53}">
+      <Declaration><![CDATA[// FB_MonetAxisReset: an axis with a drive error only is reset; in Remote its enable is left alone; a healthy axis is not reset.
+METHOD PRIVATE Cabinet_Reset_Catches_A_Drive_Error
+VAR_INST
+	fbReset	: FB_MonetAxisReset;
+	tonStep	: TON;
+	nStep	: INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cabinet_Reset_Catches_A_Drive_Error');
+CASE nStep OF
+0:
+	fbResetAz2.InjectDriveError(16#FDD3);
+	fbResetAz2.Enable := TRUE;
+	fbResetAz2();
+	fbReset.fbAzimuth REF= fbResetAz2;
+	nStep := 10;
+10:
+	fbReset(bResetRequest := TRUE, bSafetyReady := TRUE, bDisableAxes := FALSE, tSettle := T#50MS);
+	fbResetAz2();
+	tonStep(IN := TRUE, PT := T#200MS);
+	IF tonStep.Q THEN
+		tonStep(IN := FALSE);
+		AssertEquals_UINT(Expected := 1, Actual := fbResetAz2.nResetEdges, Message := 'drive error reset');
+		AssertTrue(Condition := fbResetAz2.bEnable, Message := 'enable left alone');
+		nStep := 20;
+	END_IF
+20:	// a second press with no error left
+	fbReset(bResetRequest := FALSE);
+	fbReset(bResetRequest := TRUE);
+	nStep := 30;
+30:
+	fbReset(bResetRequest := TRUE);
+	fbResetAz2();
+	tonStep(IN := TRUE, PT := T#200MS);
+	IF tonStep.Q THEN
+		AssertEquals_UINT(Expected := 1, Actual := fbResetAz2.nResetEdges, Message := 'no reset without an error');
+		nStep := 90;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cabinet_Reset_Is_Dropped_After_Timeout" Id="{e2719af4-c568-4d3b-8a07-93b1fe64d82a}">
+      <Declaration><![CDATA[// FB_MonetAxisReset: a press is forgotten when the safety does not get ready; a later ready safety resets nothing.
+METHOD PRIVATE Cabinet_Reset_Is_Dropped_After_Timeout
+VAR_INST
+	fbReset	: FB_MonetAxisReset;
+	tonStep	: TON;
+	nStep	: INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Cabinet_Reset_Is_Dropped_After_Timeout');
+CASE nStep OF
+0:
+	fbResetAz3.InjectError(18000);
+	fbResetAz3();
+	fbReset.fbAzimuth REF= fbResetAz3;
+	nStep := 10;
+10:
+	fbReset(bResetRequest := TRUE, bSafetyReady := FALSE, tSettle := T#50MS, tTimeout := T#100MS);
+	tonStep(IN := TRUE, PT := T#300MS);
+	IF tonStep.Q THEN
+		tonStep(IN := FALSE);
+		AssertFalse(Condition := fbReset.bPending, Message := 'dropped');
+		nStep := 20;
+	END_IF
+20:
+	fbReset(bResetRequest := FALSE, bSafetyReady := TRUE);
+	fbResetAz3();
+	tonStep(IN := TRUE, PT := T#200MS);
+	IF tonStep.Q THEN
+		AssertEquals_UINT(Expected := 0, Actual := fbResetAz3.nResetEdges, Message := 'no late reset');
+		nStep := 90;
+		TEST_FINISHED();
+	END_IF
+END_CASE
 ]]></ST>
       </Implementation>
     </Method>

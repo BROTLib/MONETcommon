@@ -25,6 +25,7 @@ Park_Estop_Aborts();
 Cold_Park_Parks_In_Place();
 Park_Error_Ends_In_Place();
 Power_On_And_Park_Exclude_Each_Other();
+Reset_On_Local_Clears_Telescope_Error_And_Roof_Request();
 ]]></ST>
     </Implementation>
     <Method Name="Check" Id="{97599115-a05e-43d0-88c0-d04f79d1037b}">
@@ -1332,6 +1333,80 @@ CASE nStep OF
 	END_IF
 END_CASE
 IF nStep >= 90 AND pRig <> 0 THEN	// finished in this scan: free the rig, the next test starts in the next scan
+	__DELETE(pRig);
+	pRig := 0;
+	nCur := nCur + 1;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Reset_On_Local_Clears_Telescope_Error_And_Roof_Request" Id="{3d71a8c4-5e29-4b0f-96a3-c8f1d2074b65}">
+      <Declaration><![CDATA[// A telescope reset with the switch on Local: an error and the roof close request stay while the cause is there, and go once it is gone.
+METHOD PRIVATE Reset_On_Local_Clears_Telescope_Error_And_Roof_Request
+VAR_INST
+	pRig		: POINTER TO FB_MonetRig;	// created with __NEW in this test's turn, freed in the scan it finished in
+	rig			: REFERENCE TO FB_MonetRig;
+	nStep		: INT;
+	nCycles		: UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Reset_On_Local_Clears_Telescope_Error_And_Roof_Request');
+IF nStep >= 90 THEN
+	RETURN;
+END_IF
+IF nCur <> 18 THEN	// not this test's turn yet (TEST() is called in every scan, TcUnit needs that)
+	RETURN;
+END_IF
+IF pRig = 0 THEN
+	pRig := __NEW(FB_MonetRig);
+	IF pRig = 0 THEN
+		Check(FALSE, 'no router memory for the rig');
+		nStep := 99;
+		nCur := nCur + 1;
+		TEST_FINISHED();
+		RETURN;
+	END_IF
+	rig REF= pRig^;
+END_IF
+rig.Scan();
+nCycles := nCycles + 1;
+CASE nStep OF
+0:	// a few automatic scans without a cause arm the close request
+	IF nCycles >= 5 THEN
+		rig.InjectDerotatorError(18000);
+		nStep := 10;
+		nCycles := 0;
+	END_IF
+10:
+	IF nCycles >= 5 THEN
+		Check(rig.fbTel.bCloseRoofRequest, 'close requested');
+		rig.SetManual(TRUE);
+		nStep := 20;
+		nCycles := 0;
+	END_IF
+20:	// a reset with the axis still in error
+	IF nCycles = 200 THEN
+		rig.fbTel.Reset();
+	ELSIF nCycles >= 210 THEN
+		Check(rig.fbTel.bError AND rig.fbTel.bCloseRoofRequest, 'both stay while the cause is there');
+		rig.fbDero.Reset();
+		nStep := 30;
+		nCycles := 0;
+	END_IF
+30:
+	IF nCycles = 5 THEN
+		Check(rig.fbTel.bError, 'still latched without a telescope reset');
+		rig.fbTel.Reset();
+	ELSIF nCycles >= 10 THEN
+		Check(NOT rig.fbTel.bError, 'telescope error gone');
+		Check(rig.fbTel.nErrorID = 0, 'no error id');
+		Check(NOT rig.fbTel.bCloseRoofRequest, 'close request gone');
+		nStep := 99;
+		TEST_FINISHED();
+	END_IF
+END_CASE
+IF nStep >= 90 AND pRig <> 0 THEN
 	__DELETE(pRig);
 	pRig := 0;
 	nCur := nCur + 1;

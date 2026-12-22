@@ -79,6 +79,9 @@
     <Compile Include="FB_MonetMqttWatchdog.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="FB_MonetAxisReset.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="FB_MonetLocalOperation.TcPOU">
       <SubType>Code</SubType>
     </Compile>

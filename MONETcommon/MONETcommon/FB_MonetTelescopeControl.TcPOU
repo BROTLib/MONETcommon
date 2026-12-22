@@ -2104,6 +2104,58 @@ END_VAR
         </Implementation>
       </Get>
     </Property>
+    <Method Name="_ResetSuspended" Id="{8c2f5e17-3b9a-4d64-92c1-a7e04d5b6f83}" FolderPath="internal methods\">
+      <Declaration><![CDATA[// The reset while the body does not run: software errors, the telescope error (recomputed from the axes, focus, hydraulics and
+// power) and the roof close request. A cause that is still active stays.
+METHOD PRIVATE _ResetSuspended
+VAR_INPUT
+	bEstopIn		: BOOL;
+	bSafetyErrorIn	: BOOL;
+	bMainReadyIn	: BOOL;
+END_VAR
+VAR
+	bCause			: BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bResetActive := FALSE;
+bHorizonError := FALSE;
+bSoftwareError := FALSE;
+nSoftwareErrorID := 0;
+sSoftwareErrorText := '';
+// #156: after a start in manual the references are unassigned, and then nothing else is latched either
+IF NOT (__ISVALIDREF(fbAzimuth) AND __ISVALIDREF(fbElevation) AND __ISVALIDREF(fbDerotator)) OR fbFocus = 0 OR fbHydraulics = 0 THEN
+	RETURN;
+END_IF
+
+nErrorID := 0;
+IF fbAzimuth.Error THEN
+	nErrorID := fbAzimuth.nErrorID;
+ELSIF fbElevation.bError THEN
+	nErrorID := fbElevation.nErrorID;
+ELSIF fbDerotator.bError THEN
+	nErrorID := fbDerotator.nErrorID;
+ELSIF fbFocus.Error THEN
+	nErrorID := fbFocus.ErrorID;
+END_IF
+bHydraulicsError := fbHydraulics.Error;
+bMainPowerLost := NOT bMainReadyIn;
+bError := fbElevation.Error OR fbAzimuth.bError OR fbDerotator.bError OR fbFocus.Error OR bHydraulicsError OR bMainPowerLost;
+
+// the causes of the close request (without the focus). Only cleared here, never set: manual mode latches none
+bCause := fbElevation.Error OR fbAzimuth.bError OR fbDerotator.bError OR bHydraulicsError OR bEstopIn OR bSafetyErrorIn OR bMainPowerLost;
+IF NOT bCause THEN
+	fbCloseRoofRule(bCause := FALSE, bReset := TRUE, bRoofClosed := FALSE, bHoldTimer := TRUE, tQuiet := tCloseRoofQuiet, nDivisor := nTimeDivisor);
+	bCloseRoofRequest := fbCloseRoofRule.bRequest;
+	bCloseRoofCauseLast := FALSE;
+	IF fbCloseRoofRule.bClearedByReset THEN
+		sCloseRoofOffMessage := 'Roof close request cleared by reset: the roof can be opened again';
+		sCloseRoofCause := '';
+	END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
     <Method Name="SuspendAutomatic" Id="{1d8d9ace-21b3-43be-83fa-2fd1c6bdfc0f}">
       <Declaration><![CDATA[// MAIN calls this instead of the cyclic controller while automatic control is disabled.
 // #118: the moves of the automatic mode are not driven any more, so a move that is still running is stopped once (one MC_Stop
@@ -2227,6 +2279,11 @@ IF __ISVALIDREF(fbAzimuth) AND __ISVALIDREF(fbElevation) AND __ISVALIDREF(fbDero
             bSuspendStop := FALSE;
         END_IF
     END_IF
+END_IF
+// a reset in manual (cabinet/pendant button or reset=1) clears what is latched here and has no active cause, without the body.
+// A stop that is still running keeps the reset for the body, which recovers a stuck one (#96).
+IF bResetActive AND NOT (bSuspendStop OR bStopActive OR bMoveAbortPending) THEN
+	_ResetSuspended(bEstopIn := bEstopIn, bSafetyErrorIn := bSafetyErrorIn, bMainReadyIn := bMainReadyIn);
 END_IF
 SuspendStopEvent(	Trigger := bSuspendStopStarted,
 					Level := ADSLOG_MSGTYPE_HINT,

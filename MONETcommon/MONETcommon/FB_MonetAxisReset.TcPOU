@@ -1,0 +1,113 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="FB_MonetAxisReset" Id="{7d3a9c15-4e62-4b8f-a0d7-2f5b8c91e4a6}" SpecialFunc="None">
+    <Declaration><![CDATA[// The delayed part of the cabinet/pendant reset button: axes and focus, then bDone for everything that can only clear after them. The press is remembered until the safety sequence has ended with the
+// safety ready (the drives have left STO) for tSettle, then every axis in error gets one Reset(), in every mode: with the switch
+// on Local the telescope control does not run, and in Remote its reset comes at the press, before STO is released, and takes
+// one axis at a time. bDone is one scan: when no axis is in error any more (at the latest tAxesTimeout after their reset), or
+// when the safety did not get ready within tTimeout (the axes are then left alone). Call after FB_MonetSafetyHandling.
+FUNCTION_BLOCK FB_MonetAxisReset
+VAR_INPUT
+	fbElevation		: REFERENCE TO HalfBROT.FB_ElevationControl;
+	fbAzimuth		: REFERENCE TO HalfBROT.FB_AzimuthControl;
+	fbDerotator		: REFERENCE TO HalfBROT.FB_DerotatorControl;
+	fbFocus			: REFERENCE TO HalfBROT.FB_FocusControl;	// reset only, never disabled here
+	bResetRequest	: BOOL;				// cabinet or pendant reset button
+	bSafetyReady	: BOOL;				// SafetyHandling.bSafetyReady AND NOT SafetyHandling.SequenceBusy
+	bDisableAxes	: BOOL;				// nothing else drives the enables (switch on Local, no local operation): disable an axis with
+										// its reset, so that it does not get power back by itself
+	tSettle			: TIME := T#1S;
+	tTimeout		: TIME := T#30S;
+	tAxesTimeout	: TIME := T#10S;		// a drive reset takes a few seconds
+END_VAR
+VAR_OUTPUT
+	bPending		: BOOL;				// a press waits for the safety
+	bDone			: BOOL;				// one scan: reset the rest now
+END_VAR
+VAR
+	rtRequest		: R_TRIG;
+	tonSettle		: TON;
+	tonTimeout		: TON;
+	bWaitAxes		: BOOL;				// the axes are reset, their errors have not all gone yet
+	bAxisError		: BOOL;
+	tonAxes			: TON;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[bDone := FALSE;
+rtRequest(CLK := bResetRequest);
+IF rtRequest.Q THEN
+	bPending := TRUE;
+	bWaitAxes := FALSE;
+	tonSettle(IN := FALSE);
+	tonTimeout(IN := FALSE);
+	tonAxes(IN := FALSE);
+END_IF
+tonSettle(IN := bPending AND bSafetyReady, PT := tSettle);
+tonTimeout(IN := bPending, PT := tTimeout);
+
+// before the resets below, so the axes have run at least once when this looks at them
+tonAxes(IN := bWaitAxes, PT := tAxesTimeout);
+IF bWaitAxes THEN
+	bAxisError := FALSE;
+	IF __ISVALIDREF(fbElevation) THEN
+		bAxisError := bAxisError OR fbElevation.bError OR fbElevation.nErrorID >= 16#F000;
+	END_IF
+	IF __ISVALIDREF(fbAzimuth) THEN
+		bAxisError := bAxisError OR fbAzimuth.bError OR fbAzimuth.nErrorID >= 16#F000;
+	END_IF
+	IF __ISVALIDREF(fbDerotator) THEN
+		bAxisError := bAxisError OR fbDerotator.bError OR fbDerotator.nErrorID >= 16#F000;
+	END_IF
+	IF __ISVALIDREF(fbFocus) THEN
+		bAxisError := bAxisError OR fbFocus.Error;
+	END_IF
+	IF NOT bAxisError OR tonAxes.Q THEN
+		bWaitAxes := FALSE;
+		bDone := TRUE;
+	END_IF
+END_IF
+
+IF tonSettle.Q THEN
+	bPending := FALSE;
+	bWaitAxes := TRUE;
+	IF __ISVALIDREF(fbElevation) THEN
+		// nErrorID 16#Fxxx: the drive shows an error although the NC has none
+		IF fbElevation.bError OR fbElevation.nErrorID >= 16#F000 THEN
+			IF bDisableAxes THEN
+				fbElevation.Enable := FALSE;
+			END_IF
+			fbElevation.Reset();
+		END_IF
+	END_IF
+	IF __ISVALIDREF(fbAzimuth) THEN
+		// nErrorID 16#Fxxx: the drive shows an error although the NC has none
+		IF fbAzimuth.bError OR fbAzimuth.nErrorID >= 16#F000 THEN
+			IF bDisableAxes THEN
+				fbAzimuth.Enable := FALSE;
+			END_IF
+			fbAzimuth.Reset();
+		END_IF
+	END_IF
+	IF __ISVALIDREF(fbDerotator) THEN
+		// nErrorID 16#Fxxx: the drive shows an error although the NC has none
+		IF fbDerotator.bError OR fbDerotator.nErrorID >= 16#F000 THEN
+			IF bDisableAxes THEN
+				fbDerotator.Enable := FALSE;
+			END_IF
+			fbDerotator.Reset();
+		END_IF
+	END_IF
+	IF __ISVALIDREF(fbFocus) THEN
+		IF fbFocus.Error THEN
+			fbFocus.Reset();
+		END_IF
+	END_IF
+ELSIF tonTimeout.Q AND bPending THEN
+	bPending := FALSE;
+	bDone := TRUE;
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
